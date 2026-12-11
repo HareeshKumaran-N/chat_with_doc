@@ -46,3 +46,9 @@ The developer chose npm to simplify setup for reviewers using Node.js. The three
 - The upload is durable when B2 confirms the exact object version and MongoDB records it. A bounded worker reads that version and checks byte count and SHA-256. The dashboard displays **Awaiting indexing** after verification. Phase 3 owns search activation.
 - The API reserves quota in a MongoDB transaction, and the upload key and request fingerprint make browser retries idempotent. MongoDB records unfinished work so the worker can recover interrupted uploads and queue requests.
 - BullMQ job IDs identify a document version and retry generation. A manual retry after a terminal transient failure starts a new generation from private storage. A MongoDB outbox preserves terminal failures until they reach the dead-letter queue.
+
+## Phase 3 knowledge base
+
+- Use one concurrent ingestion job per BullMQ queue across worker processes. Upstash applies atomic per-provider request and estimated token windows. Capacity delays preserve the BullMQ retry count. An operation that goes 30 minutes without progress because of capacity limits fails with a retryable status. Exhausted provider quota fails immediately with an explicit status. [BullMQ delayed jobs](https://docs.bullmq.io/patterns/process-step-jobs)
+- Use high-detail OpenAI PDF batches with a maximum of five pages, carrying the last section and preceding table headers across batches. Split on size or output limits. Parse TXT and explicit Markdown structures locally and keep ambiguous layouts as literal text with their line ranges.
+- Use Pinecone's integrated embedding and stable chunk IDs. Record upsert confirmation and semantic visibility separately in MongoDB. Activate the pending version in a MongoDB transaction only after all expected IDs appear in semantic search. Pin the index host on the version so changing index configuration requires reindexing.

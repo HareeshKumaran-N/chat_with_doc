@@ -1,21 +1,25 @@
-import { documentIdSchema, documentListQuerySchema, documentListSchema } from '@virallens/shared/api';
-import { Router } from 'express';
+import { documentIdSchema, documentListQuerySchema, documentListSchema, knowledgeSearchQuerySchema } from '@virallens/shared/api';
+import { json, Router } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { ApiError } from '../http-errors.ts';
+import type { KnowledgeSearch } from '../knowledge/search.ts';
 import type { DocumentsService } from './service.ts';
 import { validateUpload } from './validate.ts';
 
 const parameters = z.object({ id: documentIdSchema, versionId: documentIdSchema.optional() });
 
-function ids(value: unknown) {
+function ids(value: unknown)
+{
   const result = parameters.safeParse(value);
 
   if (!result.success) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
+
   return result.data;
 }
 
-export function documentRoutes(service: DocumentsService, limits: { maxBytes: number; maxPages: number }) {
+export function documentRoutes(service: DocumentsService, limits: { maxBytes: number; maxPages: number; search?: KnowledgeSearch })
+{
   const router = Router();
 
   const multipartLimits = {
@@ -29,25 +33,47 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
 
   let active = 0;
 
-  router.get('/', async (req, res) => {
+  const search = limits.search;
+
+  const parseSearch = json({ limit: '4kb' });
+
+  if (search) router.post('/search', (req, res, next) =>
+  {
+    parseSearch(req, res, (error) => next(error ? new ApiError(400, 'INVALID_REQUEST', 'Send a valid search query.') : undefined));
+  }, async (req, res) =>
+  {
+    const query = knowledgeSearchQuerySchema.safeParse(req.body);
+
+    if (!query.success) throw new ApiError(400, 'INVALID_REQUEST', 'Send a valid search query.');
+
+    res.json(await search(res.locals.userId, query.data.q));
+  });
+
+  router.get('/', async (req, res) =>
+  {
     const query = documentListQuerySchema.safeParse(req.query);
 
     if (!query.success) throw new ApiError(400, 'INVALID_REQUEST', 'Invalid document pagination.');
+
     res.json(documentListSchema.parse(await service.list(res.locals.userId, query.data)));
   });
 
-  router.get('/:id', async (req, res) => {
+  router.get('/:id', async (req, res) =>
+  {
     res.json(await service.detail(res.locals.userId, ids(req.params).id));
   });
 
-  router.post('/:id/versions/:versionId/retry', async (req, res) => {
+  router.post('/:id/versions/:versionId/retry', async (req, res) =>
+  {
     const { id, versionId } = ids(req.params);
 
     if (!versionId) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
+
     res.status(202).json(await service.retry(res.locals.userId, id, versionId));
   });
 
-  router.post('/', async (req, res) => {
+  router.post('/', async (req, res) =>
+  {
     const key = z.uuid().safeParse(req.get('Idempotency-Key'));
 
     const userId: string = res.locals.userId;
@@ -55,26 +81,42 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
     const userActive = activeUsers.get(userId) ?? 0;
 
     if (!key.success) throw new ApiError(400, 'INVALID_REQUEST', 'Provide a valid upload idempotency key.');
+
     if (!req.is('multipart/form-data')) throw new ApiError(415, 'UNSUPPORTED_MEDIA', 'Use a multipart document upload.');
+
     if (active >= 4 || userActive >= 2) throw new ApiError(429, 'UPLOAD_BUSY', 'Too many uploads are in progress. Retry shortly.');
+
     active += 1;
+
     activeUsers.set(userId, userActive + 1);
-    try {
-      await new Promise<void>((resolve, reject) => {
+
+    try
+    {
+      await new Promise<void>((resolve, reject) =>
+      {
         parseUpload(req, res, (error: unknown) => error ? reject(error) : resolve());
-      }).catch((error: unknown) => {
-        if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
+      }).catch((error: unknown) =>
+      {
+        if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE')
+        {
           throw new ApiError(413, 'UPLOAD_TOO_LARGE', 'The file exceeds the upload size limit.');
         }
+
         throw new ApiError(400, 'INVALID_REQUEST', 'Send one file and valid document metadata.');
       });
+
       if (!req.file) throw new ApiError(400, 'INVALID_REQUEST', 'Choose one file to upload.');
+
       if (req.file.size > limits.maxBytes) throw new ApiError(413, 'UPLOAD_TOO_LARGE', 'The file exceeds the upload size limit.');
+
       const input = await validateUpload(req.file, req.body, limits.maxPages);
 
       res.status(202).json(await service.upload(userId, key.data, input));
-    } finally {
+    }
+    finally
+    {
       active -= 1;
+
       const count = (activeUsers.get(userId) ?? 1) - 1;
 
       if (count) activeUsers.set(userId, count);

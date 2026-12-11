@@ -11,11 +11,13 @@ export type DocumentFailure = z.infer<typeof documentFailureSchema>;
 
 export const verificationAttempts = 5;
 
-export function documentJobId(versionId: string, generation: number) {
+export function documentJobId(versionId: string, generation: number)
+{
   return `verify-${versionId}-${generation}`;
 }
 
-export function createDocumentQueues(redisUrl: string, name: string) {
+export function createDocumentQueues(redisUrl: string, name: string)
+{
   const connection = new Redis(redisUrl, {
     maxRetriesPerRequest: 1, enableOfflineQueue: false, connectTimeout: 5_000, commandTimeout: 5_000,
   });
@@ -27,28 +29,46 @@ export function createDocumentQueues(redisUrl: string, name: string) {
   const deadLetters = new Queue<DocumentJob & { failure: DocumentFailure }, void, 'verification-failed'>(`${name}-dlq`, { connection });
 
   jobs.on('error', () => console.error('Document queue error.'));
+
   deadLetters.on('error', () => console.error('Document dead-letter queue error.'));
 
   return {
-    async enqueue(payload: DocumentJob, id: string) {
+    async limitWorkerConcurrency()
+    {
+      await jobs.waitUntilReady();
+
+      await jobs.setGlobalConcurrency(1);
+    },
+    async enqueue(payload: DocumentJob, id: string)
+    {
       await jobs.add('verify', payload, {
         jobId: id, attempts: verificationAttempts, backoff: { type: 'exponential', delay: 10_000 },
         removeOnComplete: { age: 86_400, count: 1000 },
         removeOnFail: { age: 604_800, count: 2000 },
       });
     },
-    async failure(id: string) {
+    async failure(id: string)
+    {
       const job = await jobs.getJob(id);
 
       return job && await job.getState() === 'failed'
         ? { attempts: job.attemptsMade, failure: documentFailureSchema.safeParse(job.failedReason).data ?? 'VERIFY_UNAVAILABLE' as const }
         : null;
     },
-    async deadLetter(payload: DocumentJob, id: string, failure: DocumentFailure) {
+    async deadLetter(payload: DocumentJob, id: string, failure: DocumentFailure)
+    {
       await deadLetters.add('verification-failed', { ...payload, failure }, { jobId: id });
     },
-    async close() {
-      try { await Promise.all([jobs.close(), deadLetters.close()]); } finally { connection.disconnect(); }
+    async close()
+    {
+      try
+      {
+        await Promise.all([jobs.close(), deadLetters.close()]);
+      }
+      finally
+      {
+        connection.disconnect();
+      }
     },
   };
 }

@@ -27,9 +27,9 @@
 - Exit: user sees upload progress/state; failed job visible and recoverable; no cross-user listing.
 
 ## Phase 3 — knowledge base engine
-- [ ] Integrate proven OpenAI Responses API extraction, PDF batches, text/MD prep, checkpoints, structured output validation, table continuation.
-- [ ] Deterministic chunking, stable IDs, integrated Pinecone indexing, visibility checks, conditional activation.
-- [ ] Rate limits and retry-safe processing; partial data excluded.
+- [x] Integrate OpenAI Responses API extraction, PDF batches, text/Markdown preparation, checkpoints, structured output validation and table continuation.
+- [x] Implement deterministic chunking, stable IDs, Pinecone indexing, visibility checks and conditional activation.
+- [x] Apply shared rate budgets, support checkpointed retries and exclude partial versions from search.
 - Exit: unseen uploaded document searchable automatically, failure resumes without duplicate vectors.
 
 ## Phase 4 — chat vertical slice

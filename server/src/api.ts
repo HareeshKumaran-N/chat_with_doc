@@ -1,45 +1,75 @@
 import { createApp } from './app.ts';
-import { createDocumentsRuntime } from './documents/runtime.ts';
-import { apiEnv, readEnv } from './env.ts';
+import { createDocumentsRuntime, createProviderRuntime } from './documents/runtime.ts';
+import { apiEnv, knowledgeIndexEnv, readEnv } from './env.ts';
+import { createKnowledgeSearch } from './knowledge/search.ts';
 
-try {
+try
+{
   const env = readEnv(apiEnv);
 
+  const indexEnv = readEnv(knowledgeIndexEnv);
+
   const documents = createDocumentsRuntime();
+
+  const providers = createProviderRuntime(documents.env.REDIS_URL, indexEnv);
 
   const app = createApp({
     appOrigin: env.APP_ORIGIN,
     clerk: { secretKey: env.CLERK_SECRET_KEY, publishableKey: env.CLERK_PUBLISHABLE_KEY },
-    documents: { service: documents.service, maxBytes: documents.env.UPLOAD_MAX_BYTES, maxPages: documents.env.UPLOAD_MAX_PDF_PAGES },
+    documents: {
+      service: documents.service, maxBytes: documents.env.UPLOAD_MAX_BYTES, maxPages: documents.env.UPLOAD_MAX_PDF_PAGES,
+      search: createKnowledgeSearch(documents.db, providers.index, providers.reserveSearch),
+    },
   });
 
   const listener = app.listen(env.PORT, env.API_HOST, () => console.log(`ViralLens API listening on port ${env.PORT}`));
 
   listener.requestTimeout = 60_000;
+
   let closing = false;
 
-  async function shutdown() {
+  async function shutdown()
+  {
     if (closing) return;
+
     closing = true;
-    try {
+
+    try
+    {
       if (listener.listening) await new Promise<void>((resolve) => listener.close(() => resolve()));
+
       await documents.close();
-    } catch {
+    }
+    catch
+    {
       console.error('API shutdown failed.');
+
       process.exitCode = 1;
+    }
+    finally
+    {
+      providers.close();
     }
   }
 
-  listener.on('error', () => {
+  listener.on('error', () =>
+  {
     console.error('API could not bind to the configured address.');
+
     process.exitCode = 1;
+
     void shutdown();
   });
-  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+
+  for (const signal of ['SIGINT', 'SIGTERM'] as const)
+  {
     process.once(signal, shutdown);
   }
-} catch (error) {
+}
+catch (error)
+{
   console.error(error instanceof Error && error.message.startsWith('Missing or invalid environment variables:')
     ? error.message : 'API startup failed.');
+
   process.exitCode = 1;
 }

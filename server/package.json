@@ -10,6 +10,7 @@
     "lint": "eslint src test",
     "test": "node --test test/*.test.ts",
     "test:documents:atlas": "node --env-file-if-exists=.env test/documents.integration.ts",
+    "test:knowledge:atlas": "node --env-file-if-exists=.env test/knowledge.integration.ts",
     "typecheck": "tsc --noEmit",
     "phase0:local": "node phase0/local.ts",
     "phase0:rag": "node --env-file-if-exists=.env phase0/rag.ts",

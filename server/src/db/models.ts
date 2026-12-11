@@ -1,4 +1,4 @@
-import { documentFailureSchema, documentStatusSchema, userIdSchema } from '@virallens/shared/api';
+import { documentFailureSchema, documentSourceSchema, documentStatusSchema, processingStageSchema, userIdSchema } from '@virallens/shared/api';
 import { ObjectId } from 'mongodb';
 import type { IndexDescription } from 'mongodb';
 import { z } from 'zod';
@@ -9,14 +9,7 @@ const owned = { _id: id, userId: userIdSchema, createdAt: z.date(), updatedAt: z
 
 const positiveInteger = z.number().int().positive();
 
-const source = z.discriminatedUnion('kind', [
-  z.strictObject({ kind: z.literal('page'), pageNumber: positiveInteger }),
-  z.strictObject({
-    kind: z.literal('lines'),
-    lineStart: positiveInteger,
-    lineEnd: positiveInteger,
-  }).refine(({ lineStart, lineEnd }) => lineEnd >= lineStart),
-]);
+const source = documentSourceSchema;
 
 const block = z.discriminatedUnion('type', [
   z.strictObject({ blockId: z.string(), type: z.enum(['heading', 'paragraph']), text: z.string() }),
@@ -45,7 +38,7 @@ export const versionSchema = z.strictObject({
   byteSize: positiveInteger,
   pageCount: positiveInteger.optional(),
   status: documentStatusSchema,
-  stage: z.string().optional(),
+  stage: processingStageSchema.optional(),
   progress: z.number().min(0).max(100).optional(),
   safeErrorCode: z.string().optional(),
   attempts: z.number().int().nonnegative(),
@@ -56,6 +49,13 @@ export const versionSchema = z.strictObject({
   uploadLease: z.strictObject({ token: z.uuid(), until: z.date() }).optional(),
   nextReconcileAt: z.date().optional(),
   failure: documentFailureSchema.optional(),
+  processingToken: z.uuid().optional(),
+  retryAt: z.date().optional(),
+  throttledSince: z.date().optional(),
+  indexedBatches: z.number().int().nonnegative().optional(),
+  upsertedBatches: z.number().int().nonnegative().optional(),
+  extractionDone: z.boolean().optional(),
+  indexTarget: z.string().optional(),
 });
 
 export type DocumentRecord = z.infer<typeof documentSchema>;
@@ -73,6 +73,8 @@ export const extractionSchema = z.strictObject({
   complete: z.boolean(),
   warnings: z.array(z.string()),
 });
+
+export type ExtractionRecord = z.infer<typeof extractionSchema>;
 
 export const conversationSchema = z.strictObject({ ...owned, title: z.string().min(1) });
 
@@ -96,6 +98,7 @@ export const collectionIndexes: Record<string, IndexDescription[]> = {
     { key: { userId: 1, documentId: 1, versionNumber: -1 } },
     { key: { documentId: 1, versionNumber: 1 }, unique: true },
     { key: { nextReconcileAt: 1 } },
+    { key: { status: 1 } },
   ],
   extractions: [
     { key: { userId: 1, versionId: 1, segmentIndex: 1 } },

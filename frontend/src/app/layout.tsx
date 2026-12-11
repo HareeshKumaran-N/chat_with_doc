@@ -10,7 +10,8 @@ export const metadata: Metadata = {
   description: 'A private workspace for asking questions about your documents.',
 };
 
-export default function Layout({ children }: { children: ReactNode }) {
+export default function Layout({ children }: { children: ReactNode })
+{
   const content = (
     <>
       <header className="border-b border-border">

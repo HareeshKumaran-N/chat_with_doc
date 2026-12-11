@@ -38,3 +38,11 @@ Phase 1 passed its exit criterion and is ready for developer review. Phase 2 sta
 - A signed-in browser uploaded PDF, TXT, and Markdown fixtures. Each reached **Awaiting indexing**, denied anonymous B2 reads, and kept its active version unset. The browser recovered a simulated terminal failure with **Retry**. Separate Atlas integration tests verified contention, idempotency, ownership and recovery. The isolated smoke resources were removed.
 
 Phase 2 passed its exit criterion and is ready for developer review. Phase 3 starts with extraction and indexing. [Evaluation results](evaluation.md)
+
+## Phase 3 · Knowledge base engine
+
+- The independent BullMQ worker verifies the original, checkpoints extraction and Pinecone indexing, then atomically marks the version ready. It also resumes Phase 2 uploads left in **Awaiting indexing**.
+- PDF uses OpenAI's native high-detail extraction with original page numbers. TXT and Markdown use local preparation with line spans. Signed-in search returns excerpts from the owner's active versions. The dashboard shows extraction, indexing, and provider capacity waits.
+- A live browser uploaded all three formats through the normal flow. All reached **Ready** and the API returned the expected PDF evidence and text line references. An isolated Atlas test verified checkpoint recovery, delayed capacity, visibility gating and tenant isolation.
+
+Phase 3 passed its exit criterion and is ready for developer review. [Evaluation results](evaluation.md)

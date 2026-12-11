@@ -1,0 +1,91 @@
+import { documentIdSchema, knowledgeSearchSchema } from '@virallens/shared/api';
+import { ObjectId } from 'mongodb';
+import type { Db } from 'mongodb';
+import { z } from 'zod';
+import type { DocumentRecord, ExtractionRecord, VersionRecord } from '../db/models.ts';
+import { ApiError } from '../http-errors.ts';
+import { CapacityDelay } from './errors.ts';
+import type { KnowledgeIndex } from './index.ts';
+
+const indexedHit = z.object({
+  _id: z.string(), versionId: documentIdSchema, extractionId: documentIdSchema,
+  blockId: z.string(), chunk_text: z.string().trim().min(1).max(1600),
+});
+
+export function createKnowledgeSearch(db: Db, index: KnowledgeIndex, reserveSearch: (userId: string) => Promise<void>)
+{
+  const documents = db.collection<DocumentRecord>('documents');
+
+  const versions = db.collection<VersionRecord>('document_versions');
+
+  const extractions = db.collection<ExtractionRecord>('extractions');
+
+  return async (userId: string, query: string) =>
+  {
+    try
+    {
+      await reserveSearch(userId);
+
+      const scope = { userId, lifecycle: 'ACTIVE' as const };
+
+      const owners = await documents.find({ ...scope, activeVersionId: { $exists: true } }).toArray();
+
+      if (!owners.length) return { matches: [] };
+
+      const { host } = await index.describe();
+
+      const ready = await versions.find({
+        userId, status: 'READY', indexTarget: host, _id: { $in: owners.flatMap((document) => document.activeVersionId ?? []) },
+      }).toArray();
+
+      const available = new Map(ready.map((version) => [version._id.toHexString(), version.documentId.toHexString()]));
+
+      if (!available.size) return { matches: [] };
+
+      const results = await index.search(userId, query, { versionId: { $in: [...available.keys()] } }, 8);
+
+      const hits = results.flatMap((result) =>
+      {
+        const parsed = indexedHit.safeParse(result);
+
+        return parsed.success && available.has(parsed.data.versionId) ? [parsed.data] : [];
+      });
+
+      const evidence = await extractions.find({ userId, complete: true, _id: { $in: hits.map((hit) => new ObjectId(hit.extractionId)) } }).toArray();
+
+      const active = await documents.find({ ...scope, _id: { $in: owners.map((document) => document._id) } }).toArray();
+
+      const byExtraction = new Map(evidence.map((record) => [record._id.toHexString(), record]));
+
+      const byDocument = new Map(active.map((document) => [document._id.toHexString(), document]));
+
+      return knowledgeSearchSchema.parse({ matches: hits.flatMap((hit) =>
+      {
+        const record = byExtraction.get(hit.extractionId);
+
+        const documentId = available.get(hit.versionId)!;
+
+        const document = byDocument.get(documentId);
+
+        if (!record || !document?.activeVersionId?.equals(hit.versionId) ||
+          !record.documentId.equals(documentId) || !record.versionId.equals(hit.versionId) ||
+          !record.blocks.some((block) => block.blockId === hit.blockId) ||
+          !hit._id.startsWith(`${hit.versionId}-${record.segmentIndex}-${hit.blockId}-`)) return [];
+
+        return [{ documentId, versionId: hit.versionId, name: document.name, source: record.source, excerpt: hit.chunk_text }];
+      }) });
+    }
+    catch (error)
+    {
+      if (error instanceof CapacityDelay)
+      {
+        throw new ApiError(429, 'SEARCH_BUSY', 'Search is temporarily limited. Try again shortly.',
+          Math.max(1, Math.ceil((error.until - Date.now()) / 1000)));
+      }
+
+      throw new ApiError(503, 'SEARCH_UNAVAILABLE', 'Search is temporarily unavailable.');
+    }
+  };
+}
+
+export type KnowledgeSearch = ReturnType<typeof createKnowledgeSearch>;

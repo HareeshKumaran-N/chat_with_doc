@@ -6,7 +6,7 @@ export const apiErrorSchema = z.strictObject({
   code: z.enum([
     'UNAUTHENTICATED', 'NOT_FOUND', 'INTERNAL_ERROR', 'INVALID_REQUEST', 'UPLOAD_TOO_LARGE',
     'UNSUPPORTED_MEDIA', 'INVALID_DOCUMENT', 'DOCUMENT_LIMIT', 'CONFLICT', 'UPLOAD_IN_PROGRESS',
-    'UPLOAD_BUSY', 'STORAGE_UNAVAILABLE',
+    'UPLOAD_BUSY', 'STORAGE_UNAVAILABLE', 'SEARCH_BUSY', 'SEARCH_UNAVAILABLE',
   ]),
   message: z.string(),
   requestId: z.uuid(),
@@ -15,10 +15,22 @@ export const apiErrorSchema = z.strictObject({
 export const documentIdSchema = z.string().regex(/^[a-f0-9]{24}$/);
 
 export const documentStatusSchema = z.enum([
-  'UPLOADING', 'STORED', 'QUEUED', 'PROCESSING', 'AWAITING_INDEX', 'READY', 'FAILED', 'SUPERSEDED', 'CANCELLED',
+  'UPLOADING', 'STORED', 'QUEUED', 'PROCESSING', 'AWAITING_INDEX', 'WAITING_CAPACITY', 'READY', 'FAILED', 'SUPERSEDED', 'CANCELLED',
 ]);
 
-export const documentFailureSchema = z.enum(['ENQUEUE_FAILED', 'VERIFY_UNAVAILABLE', 'ORIGINAL_MISSING', 'INTEGRITY_MISMATCH']);
+export const documentFailureSchema = z.enum([
+  'ENQUEUE_FAILED', 'VERIFY_UNAVAILABLE', 'ORIGINAL_MISSING', 'INTEGRITY_MISMATCH',
+  'EXTRACTION_FAILED', 'INDEX_UNAVAILABLE', 'NO_READABLE_CONTENT', 'INDEX_TOO_LARGE', 'PROVIDER_QUOTA', 'PROVIDER_BUSY',
+]);
+
+export const processingStageSchema = z.enum(['verifying', 'extracting', 'indexing']);
+
+export const documentSourceSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('page'), pageNumber: z.number().int().positive() }),
+  z.strictObject({
+    kind: z.literal('lines'), lineStart: z.number().int().positive(), lineEnd: z.number().int().positive(),
+  }).refine(({ lineStart, lineEnd }) => lineEnd >= lineStart),
+]);
 
 export const documentMetadataSchema = z.strictObject({
   name: z.string().trim().min(1).max(120).optional(),
@@ -39,7 +51,21 @@ export const documentSummarySchema = z.strictObject({
   status: documentStatusSchema,
   retryable: z.boolean(),
   failure: documentFailureSchema.optional(),
+  stage: processingStageSchema.optional(),
+  retryAt: z.iso.datetime().optional(),
   updatedAt: z.iso.datetime(),
+});
+
+export const knowledgeSearchQuerySchema = z.strictObject({ q: z.string().trim().min(1).max(400) });
+
+export const knowledgeSearchSchema = z.strictObject({
+  matches: z.array(z.strictObject({
+    documentId: documentIdSchema,
+    versionId: documentIdSchema,
+    name: z.string(),
+    source: documentSourceSchema,
+    excerpt: z.string().min(1),
+  })),
 });
 
 export const documentListSchema = z.strictObject({

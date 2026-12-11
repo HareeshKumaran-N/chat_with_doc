@@ -1,10 +1,12 @@
 import type { ReactNode } from 'react';
 
-export function AuthFrame({ children }: { children: ReactNode }) {
+export function AuthFrame({ children }: { children: ReactNode })
+{
   return <main className="grid justify-items-center px-4 py-12 sm:py-16">{children}</main>;
 }
 
-export function AuthConfigurationNotice() {
+export function AuthConfigurationNotice()
+{
   return (
     <section className="max-w-sm rounded-xl border border-border p-6">
       <h1 className="text-xl font-semibold">Authentication setup required</h1>

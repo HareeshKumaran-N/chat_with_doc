@@ -1,4 +1,4 @@
 import tseslint from 'typescript-eslint';
-import declarationSpacing from '../eslint.spacing.mjs';
+import statementFormatting from '../eslint.spacing.mjs';
 
-export default tseslint.config(...tseslint.configs.recommended, declarationSpacing);
+export default tseslint.config(...tseslint.configs.recommended, statementFormatting);

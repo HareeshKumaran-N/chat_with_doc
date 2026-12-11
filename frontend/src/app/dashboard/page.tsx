@@ -5,8 +5,10 @@ import { hasClerkConfig } from '@/lib/clerk-config';
 import { SessionPanel } from './session-panel';
 import { DocumentWorkspace } from './documents';
 
-export default async function Dashboard() {
+export default async function Dashboard()
+{
   if (!hasClerkConfig()) redirect('/sign-in');
+
   const session = await auth();
 
   if (!session.userId) redirect('/sign-in');

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
-const origin = z.url({ protocol: /^https?$/ }).refine((value) => {
+const origin = z.url({ protocol: /^https?$/ }).refine((value) =>
+{
   const url = new URL(value);
 
   return url.origin === value;
@@ -19,7 +20,8 @@ export const databaseEnv = z.object({
   MONGODB_DB: z.string().regex(/^[a-zA-Z0-9_-]+$/).default('virallens'),
 });
 
-const redisUrl = z.url({ protocol: /^rediss?$/ }).refine((value) => {
+const redisUrl = z.url({ protocol: /^rediss?$/ }).refine((value) =>
+{
   const url = new URL(value);
 
   return url.protocol === 'rediss:' || ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
@@ -38,13 +40,31 @@ export const documentsEnv = databaseEnv.extend({
   UPLOAD_MAX_DOCUMENTS: z.coerce.number().int().positive().default(50),
 });
 
-export function readEnv<T>(schema: z.ZodType<T>): T {
+export const knowledgeIndexEnv = z.object({
+  PINECONE_API_KEY: z.string().min(1),
+  PINECONE_INDEX_NAME: z.string().min(1),
+  PINECONE_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(60),
+  PINECONE_EMBED_TOKENS_PER_MINUTE: z.coerce.number().int().min(8_000).default(30_000),
+  KB_RATE_LIMIT_SCOPE: z.string().regex(/^[a-zA-Z0-9_-]+$/).default('virallens'),
+});
+
+export const ingestionEnv = knowledgeIndexEnv.extend({
+  OPENAI_API_KEY: z.string().min(1),
+  OPENAI_EXTRACTION_MODEL: z.string().min(1),
+  OPENAI_REQUESTS_PER_MINUTE: z.coerce.number().int().positive().default(12),
+  OPENAI_TOKENS_PER_MINUTE: z.coerce.number().int().min(7_000).default(30_000),
+});
+
+export function readEnv<T>(schema: z.ZodType<T>): T
+{
   const result = schema.safeParse(process.env);
 
-  if (!result.success) {
+  if (!result.success)
+  {
     const variables = result.error.issues.map((issue) => issue.path.join('.'));
 
     throw new Error(`Missing or invalid environment variables: ${variables.join(', ')}`);
   }
+
   return result.data;
 }

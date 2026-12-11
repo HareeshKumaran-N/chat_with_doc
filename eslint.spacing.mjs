@@ -1,7 +1,9 @@
 import stylistic from '@stylistic/eslint-plugin';
 
+const blockStatement = { selector: ':matches(BlockStatement, SwitchCase, StaticBlock) > *' };
+
 export default {
-  name: 'virallens/declaration-spacing',
+  name: 'virallens/statement-formatting',
   files: ['**/*.{js,jsx,mjs,cjs,ts,tsx}'],
   plugins: { '@stylistic': stylistic },
   rules: {
@@ -23,6 +25,15 @@ export default {
         },
         next: '*',
       },
+      {
+        blankLine: 'always',
+        prev: blockStatement,
+        next: blockStatement,
+      },
     ],
+    '@stylistic/brace-style': ['error', 'allman', { allowSingleLine: false }],
+    '@stylistic/indent': ['error', 2, { SwitchCase: 1 }],
+    '@stylistic/no-trailing-spaces': 'error',
+    '@stylistic/no-multiple-empty-lines': ['error', { max: 1 }],
   },
 };
