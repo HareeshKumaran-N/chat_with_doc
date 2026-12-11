@@ -1,0 +1,29 @@
+{
+  "name": "virallens",
+  "private": true,
+  "packageManager": "npm@11.9.0",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "frontend",
+    "server",
+    "packages/shared"
+  ],
+  "scripts": {
+    "dev:web": "npm run dev --workspace=@virallens/frontend",
+    "dev:api": "npm run dev --workspace=@virallens/server",
+    "dev:worker": "npm run worker --workspace=@virallens/server",
+    "build": "npm run build --workspace=@virallens/frontend",
+    "lint": "npm run lint --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present",
+    "test": "npm run test --workspace=@virallens/server",
+    "db:indexes": "npm run db:indexes --workspace=@virallens/server",
+    "phase0:local": "npm run phase0:local --workspace=@virallens/server --",
+    "phase0:rag": "npm run phase0:rag --workspace=@virallens/server --",
+    "phase0:infra": "npm run phase0:infra --workspace=@virallens/server --"
+  },
+  "devDependencies": {
+    "@stylistic/eslint-plugin": "^6.1.0"
+  }
+}

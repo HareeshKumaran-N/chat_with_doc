@@ -1,0 +1,50 @@
+import { z } from 'zod';
+
+const origin = z.url({ protocol: /^https?$/ }).refine((value) => {
+  const url = new URL(value);
+
+  return url.origin === value;
+}, 'Expected an HTTP origin without a path or query.');
+
+export const apiEnv = z.object({
+  CLERK_SECRET_KEY: z.string().regex(/^sk_(test|live)_.+/),
+  CLERK_PUBLISHABLE_KEY: z.string().regex(/^pk_(test|live)_.+/),
+  APP_ORIGIN: origin.default('http://localhost:3000'),
+  PORT: z.coerce.number().int().min(1).max(65535).default(3001),
+  API_HOST: z.string().min(1).default('127.0.0.1'),
+});
+
+export const databaseEnv = z.object({
+  MONGODB_URI: z.string().regex(/^mongodb(?:\+srv)?:\/\/\S+$/),
+  MONGODB_DB: z.string().regex(/^[a-zA-Z0-9_-]+$/).default('virallens'),
+});
+
+const redisUrl = z.url({ protocol: /^rediss?$/ }).refine((value) => {
+  const url = new URL(value);
+
+  return url.protocol === 'rediss:' || ['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname);
+}, 'Remote Redis requires TLS.');
+
+export const documentsEnv = databaseEnv.extend({
+  REDIS_URL: redisUrl,
+  DOCUMENT_QUEUE_NAME: z.string().regex(/^[a-zA-Z0-9_-]+$/).default('virallens-documents'),
+  B2_ENDPOINT: z.string().min(1),
+  B2_REGION: z.string().regex(/^[a-z0-9-]+$/),
+  B2_BUCKET: z.string().min(1),
+  B2_KEY_ID: z.string().min(1),
+  B2_APPLICATION_KEY: z.string().min(1),
+  UPLOAD_MAX_BYTES: z.coerce.number().int().min(1).max(50 * 1024 * 1024).default(10 * 1024 * 1024),
+  UPLOAD_MAX_PDF_PAGES: z.coerce.number().int().positive().default(100),
+  UPLOAD_MAX_DOCUMENTS: z.coerce.number().int().positive().default(50),
+});
+
+export function readEnv<T>(schema: z.ZodType<T>): T {
+  const result = schema.safeParse(process.env);
+
+  if (!result.success) {
+    const variables = result.error.issues.map((issue) => issue.path.join('.'));
+
+    throw new Error(`Missing or invalid environment variables: ${variables.join(', ')}`);
+  }
+  return result.data;
+}

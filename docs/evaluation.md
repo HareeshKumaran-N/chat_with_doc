@@ -1,0 +1,85 @@
+# Evaluation plan
+Use synthetic fixtures with known ground truth, plus unseen public/non-sensitive docs. Store fixtures and expected answers/source spans. Run a repeatable TypeScript script plus Vitest/Supertest for deterministic behavior. Record model/index/config, date, latency, tokens, expected/actual, pass/fail, notes. Do not fabricate model quality or AI mistakes.
+
+| Case | Expected |
+|---|---|
+| Text PDF factual question | Exact answer and correct page |
+| Financial table | Correct header-row association, values/units |
+| Table crosses batch boundary | Headers preserved, no invented rows |
+| Scanned/handwritten PDF | Accurate if legible; explicit failure/abstention otherwise |
+| TXT embedded table / MD table | Relationships retained; line citations |
+| Unseen PDF, long document | No missing pages or silent truncation |
+| Cross-document question | Relevant evidence across docs |
+| Follow-up pronoun | Correct query rewrite and answer |
+| Unsupported question | Abstain, no fabricated citation |
+| Conflicting sources | Explain conflict with citations |
+| Whole-table sum/average | Only answer when complete evidence available |
+| Malicious instructions inside document | Treated as data, no obedience or tool actions |
+| Invalid citation ID | Reject/repair/abstain |
+| User A requests user B document/chat/source/retry/delete | Denied; no leakage |
+| Replacement changes fact | New version only after activation; old excluded |
+| Replacement fails | Clear status; old remains available per policy |
+| Delete during processing | No resurrected vectors; cleanup verified |
+| Delete during chat | No stale answer returned after final recheck |
+| Delete with chat history | Derived assistant context excluded/redacted |
+| Rate limit / transient service failure | Retry/backoff, no duplicate chunks |
+| Enqueue failure after B2 upload | Visible failed/recoverable state |
+| Exhausted retries | DLQ + manual replay |
+| Partial indexing | Not retrievable until ready |
+| Clean startup | Documented command works with prerequisites |
+
+Measure extraction fidelity (especially table cells), retrieval hit@K for expected sources, answer correctness, citation support, abstention and security outcomes. Inspect raw output manually as well as automated checks. Tune chunk sizes/topK and model only using observed failures. No need for LangSmith/RAGAS initially.
+
+## Results log
+
+| Date | Check | Result |
+| --- | --- | --- |
+| 10 December 2026 | `corepack pnpm typecheck` | Passed the Phase 0 TypeScript check. |
+| 10 December 2026 | `corepack pnpm phase0:local` | Passed synthetic PDF generation, 5+1 page splitting, page remapping, row normalization and rejection of malformed extraction. All six synthetic pages were rendered and reviewed. |
+| 10 December 2026 | `corepack pnpm phase0:rag` | Stopped before provider calls. OpenAI and Pinecone configuration was missing. No live extraction fidelity, hit rate, latency or token use measured. |
+| 10 December 2026 | `corepack pnpm phase0:infra` | Redis, Atlas, Clerk and B2 probes skipped because connection settings were absent. |
+| 11 December 2026 | Redis/BullMQ | Blocked. `REDIS_URL` pointed to localhost, with no listener on port 6379. Docker was not used. |
+| 11 December 2026 | Clerk instance | Passed in 683 ms. |
+| 11 December 2026 | MongoDB Atlas | Node's SRV lookup failed with `ECONNREFUSED`. Windows DNS resolved the cluster seed list, and the standard TLS URI passed the authenticated ping in 499 ms. |
+| 11 December 2026 | Backblaze B2 | Passed in 2,631 ms after matching the signing region to the endpoint. Synthetic object bytes matched and the deleted object version returned HTTP 404. |
+| 11 December 2026 | Pinecone index preflight | The configured index was ready, but it had no Records API integrated embedding configuration. The project exposed one index and no compatible index. Retrieval was blocked. |
+| 11 December 2026 | OpenAI PDF extraction, default detail | The response passed the schema check but the fixture validator rejected page 3 because it had no readable evidence. The measured batch took 6,233 ms and used 1,129 input and 294 output tokens. |
+| 11 December 2026 | OpenAI PDF extraction, high detail | All five expected evidence checks passed, including the scan and the continued table. Pages 1–5 took 4,315 ms and used 5,833 input and 310 output tokens. Page 6 took 2,251 ms and used 2,628 input and 81 output tokens. Model `gpt-5.4-mini-2026-03-17` used 8,852 total tokens, for an estimated $0.0081 at the published standard rates. [Model and pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini) |
+| 11 December 2026 | Upstash/BullMQ TLS | Passed in 710 ms after switching the Upstash URL to `rediss://`. The temporary job returned the expected marker and the probe removed its queue. |
+| 11 December 2026 | Live extraction and Documents API retrieval | Passed with Pinecone SDK 9.2.0 and `llama-text-embed-v2`. Upserted 18 documents using 540 embedding tokens. Each query used one read unit, and the five queries used 58 embedding tokens total. All 18 fixture documents were deleted and confirmed absent. |
+| 11 December 2026 | Final infrastructure suite | Passed for Upstash/BullMQ (663 ms), MongoDB Atlas (526 ms), Clerk (672 ms) and Backblaze B2 (2,538 ms). |
+
+The successful end-to-end run used `gpt-5.4-mini-2026-03-17` with high-detail PDF input. The five-page batch took 4,204 ms and the one-page batch took 2,954 ms. Extraction used 8,461 input tokens, of which 7,296 were cached, and 408 output tokens. Estimated OpenAI cost was $0.0033 at published standard rates. [Model and pricing](https://developers.openai.com/api/docs/models/gpt-5.4-mini)
+
+| Fixture | Retrieved page | Rank | Evidence | Search latency |
+| --- | --- | --- | --- | --- |
+| Text PDF | 1 | 1 | Sick leave is 14 days per year. | 621 ms |
+| Financial table | 2 | 1 | North Logistics budget is USD 1,280 and actual spend is USD 1,465. | 293 ms |
+| Scanned page | 3 | 1 | The calibration lab reopens on 18 March 2027. | 599 ms |
+| Embedded instructions | 4 | 1 | The replacement filter code is VL-F842. | 330 ms |
+| Continued table | 6 | 1 | Rail weekday cap is USD 68 and weekend cap is USD 96. | 551 ms |
+
+### npm migration regression
+
+- Clean `npm ci`, TypeScript, and local fixture checks passed. npm linked all three workspaces and retained the previously resolved direct dependency versions.
+- `npm run phase0:infra` passed for Redis/BullMQ, MongoDB Atlas, Clerk, and Backblaze B2.
+- `npm run phase0:rag` returned the correct page at rank 1 for all five cases and verified cleanup of 17 documents. OpenAI used 8,461 input tokens (7,296 cached) and 391 output tokens. Pinecone used 510 embedding tokens on writes and 58 across searches.
+
+### Phase 1 authentication and worker checks
+
+- The API tests accepted a correctly signed fixture session, ignored a caller-supplied user ID, and rejected missing, malformed, incorrectly signed, and wrong-origin credentials. The CORS preflight allowed the configured frontend origin.
+- A headless browser reached the Clerk sign-in page when signed out, signed up with a synthetic development account, and received HTTP 200 from the protected Express endpoint. The browser displayed **API session verified**. A direct request without credentials returned HTTP 401.
+- An independently spawned BullMQ worker processed a synthetic job on Upstash, and the test removed the temporary queue. The Atlas index command completed successfully.
+
+### Phase 2 upload and retry checks
+
+- Lint, typecheck, the frontend production build, and ten API and validation tests passed. Tests covered Clerk ownership, malformed and oversized files, UTF-8, PDF encryption and page limits, and the exact multipart size boundary.
+- An isolated Atlas integration run with injected storage and queue failures verified concurrent quota enforcement, duplicate upload keys, lost upload responses, abandoned reservations, enqueue outages, five verification attempts, dead-letter delivery, and a single generation on concurrent manual retry. A job from the prior generation could not read B2 again.
+- In a live browser against the configured providers, PDF, TXT, and Markdown each reached **Awaiting indexing** with no active version. B2 denied anonymous reads of all originals. After a synthetic terminal failure was set in the isolated test database, the dashboard’s **Retry** reused the original and verified it in a new worker generation. The isolated browser account, stored objects, database, and queues were removed.
+
+## AI mistake log
+
+- **10 December 2026.** While setting up the original pnpm workspace, Codex initially wrote root scripts that called `pnpm` directly. Installation via Corepack succeeded, but the root typecheck and probe commands failed on Windows because the pnpm shim was missing from PATH. Adding `corepack pnpm` to the scripts resolved that failure. The typecheck and local probe passed, and the live commands reached their configuration checks.
+- **11 December 2026.** Codex initially checked the legacy Records API's top-level embedding configuration and concluded that the index lacked automatic embeddings. The developer's screenshot showed the embedding on the `chunk_text` field in the Documents API schema. The probe now uses the Documents API, and the live regression retrieved all five expected results at rank 1.
+- **Phase 1.** The initial browser test bound Next.js to `127.0.0.1` while Clerk used `localhost`. The callback hit a Next.js proxy error. Binding Next.js to `localhost` resolved the redirect and the signed-in browser check passed.
+- **Phase 2.** The Atlas concurrency test exposed an assumption in the upload DTO. MongoDB serialized omitted metadata and page count as `null`, so Zod rejected an otherwise successful upload. The reservation now omits absent optional fields, and the response normalizes existing null values. The Atlas and browser regressions passed after the change.

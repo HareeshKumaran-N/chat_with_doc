@@ -1,0 +1,12 @@
+{
+  "name": "@virallens/shared",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "exports": {
+    "./api": "./src/api.ts"
+  },
+  "dependencies": {
+    "zod": "^4.3.5"
+  }
+}

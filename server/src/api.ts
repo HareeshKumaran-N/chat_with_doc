@@ -1,0 +1,45 @@
+import { createApp } from './app.ts';
+import { createDocumentsRuntime } from './documents/runtime.ts';
+import { apiEnv, readEnv } from './env.ts';
+
+try {
+  const env = readEnv(apiEnv);
+
+  const documents = createDocumentsRuntime();
+
+  const app = createApp({
+    appOrigin: env.APP_ORIGIN,
+    clerk: { secretKey: env.CLERK_SECRET_KEY, publishableKey: env.CLERK_PUBLISHABLE_KEY },
+    documents: { service: documents.service, maxBytes: documents.env.UPLOAD_MAX_BYTES, maxPages: documents.env.UPLOAD_MAX_PDF_PAGES },
+  });
+
+  const listener = app.listen(env.PORT, env.API_HOST, () => console.log(`ViralLens API listening on port ${env.PORT}`));
+
+  listener.requestTimeout = 60_000;
+  let closing = false;
+
+  async function shutdown() {
+    if (closing) return;
+    closing = true;
+    try {
+      if (listener.listening) await new Promise<void>((resolve) => listener.close(() => resolve()));
+      await documents.close();
+    } catch {
+      console.error('API shutdown failed.');
+      process.exitCode = 1;
+    }
+  }
+
+  listener.on('error', () => {
+    console.error('API could not bind to the configured address.');
+    process.exitCode = 1;
+    void shutdown();
+  });
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+    process.once(signal, shutdown);
+  }
+} catch (error) {
+  console.error(error instanceof Error && error.message.startsWith('Missing or invalid environment variables:')
+    ? error.message : 'API startup failed.');
+  process.exitCode = 1;
+}
