@@ -11,6 +11,7 @@
     "packages/shared"
   ],
   "scripts": {
+    "dev": "concurrently --kill-others --names web,api,worker \"npm run dev:web\" \"npm run start --workspace=@virallens/server\" \"npm run dev:worker\"",
     "dev:web": "npm run dev --workspace=@virallens/frontend",
     "dev:api": "npm run dev --workspace=@virallens/server",
     "dev:worker": "npm run worker --workspace=@virallens/server",
@@ -24,6 +25,7 @@
     "phase0:infra": "npm run phase0:infra --workspace=@virallens/server --"
   },
   "devDependencies": {
-    "@stylistic/eslint-plugin": "^6.1.0"
+    "@stylistic/eslint-plugin": "^6.1.0",
+    "concurrently": "^9.2.5"
   }
 }

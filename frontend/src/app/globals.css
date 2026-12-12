@@ -185,9 +185,9 @@ html {
   place-items: center;
   color: var(--primary-foreground);
   border-radius: .67rem;
-  background: linear-gradient(150deg, var(--primary), var(--primary-hover));
+  background: linear-gradient(150deg, var(--button-bg), transparent);
   box-shadow: inset 0 1px 1px color-mix(in srgb, var(--card) 30%, transparent),
-    0 2px 5px color-mix(in srgb, var(--primary) 22%, transparent);
+    0 2px 5px color-mix(in srgb, var(--button-bg) 22%, transparent);
   font-size: .92rem;
   font-weight: 750;
   letter-spacing: -.08em;

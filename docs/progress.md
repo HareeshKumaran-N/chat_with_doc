@@ -108,3 +108,7 @@ Phase 5 is ready for review. Phase 6 adds the document management controls and p
 - Replaced byte truncation with a configurable 6,000-token evidence budget, whole sentences and labelled rows, parent-table expansion and explicit coverage. Pinecone topK remains eight.
 - Added optional contextSources dependencies to saved assistant messages. Transaction fencing, history, replay and lifecycle cleanup cover these dependencies as well as citations. Existing stored records need no backfill. The existing index setup adds the context-source lookup index when rerun.
 - Both isolated Atlas suites and bounded synthetic OpenAI checks passed. See evaluation.md for the initial restricted-network failures, corrected smoke assertion and remaining semantic-grounding limits. This slice is ready for developer review after local checks.
+
+## Local launcher
+
+After credentials and indexes are configured, `npm run dev` starts the frontend, API and worker. A Windows smoke run returned HTTP 200 for the frontend and API health endpoint and logged worker readiness. Worker reconciliation reported a retry; the smoke run did not exercise ingestion. Ctrl+C stopped the group, and an invalid API configuration stopped the other processes with a nonzero launcher exit.

@@ -24,7 +24,7 @@ const firaCode = Fira_Code({
 });
 
 export const metadata: Metadata = {
-  title: 'ViralLens',
+  title: 'Talk To Doc',
   description: 'A private workspace for asking questions about your documents.',
 };
 
@@ -36,8 +36,8 @@ export default function Layout({ children }: { children: ReactNode }) {
       <header>
         <nav aria-label="Main" className="mx-auto flex h-15 max-w-[88rem] items-center justify-between gap-4 px-5 sm:px-8">
           <Link href="/" className="inline-flex items-center gap-2.5 font-semibold tracking-tight">
-            <span className="brand-mark" aria-hidden="true">VL</span>
-            ViralLens
+            <span className="brand-mark" aria-hidden="true">🦜</span>
+            Talk To Doc
           </Link>
           {clerkConfigured && <HeaderUser />}
         </nav>
