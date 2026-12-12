@@ -11,3 +11,13 @@ Read docs/requirements.md, architecture.md, rag-pipeline.md, data-models.md, api
 - Prioritize the assessment over extra features. No agents, LangGraph, Graph RAG or analytical database tools for V1. Keep implementation runnable via Docker Compose with documented prerequisites.
 
 - Active provider decisions: OpenAI API for extraction and chat, Backblaze B2 private storage, Upstash Redis for BullMQ. Do not provision AWS services. An S3-compatible client library is acceptable for B2. Use native OpenAI Responses API where LangChain does not expose required PDF or structured-output functionality. Track token usage and verify data retention settings; do not claim store:false guarantees zero retention.
+
+## UI rules
+
+1. Always use the shadcn MCP server to search for and fetch relevant components before writing any UI.
+2. Use shadcn components for buttons, cards, inputs, dialogs, and tables whenever a matching component exists. Do not hand-write replacements.
+3. Style with Tailwind utilities and project theme tokens only. Avoid arbitrary hex colors and inline styles.
+4. Use a consistent spacing scale such as `gap-4`, `gap-6`, and `gap-8`. Use one font family and establish a clear visual hierarchy through size, weight, and spacing.
+5. Design loading, empty, and error states for every screen. Verify that the screen and its states work on mobile.
+6. Keep animations subtle. Use React Bits only where an animation adds value.
+7. Reuse existing project components before adding new ones.

@@ -32,7 +32,7 @@ const failures: Record<NonNullable<DocumentSummary['failure']>, string> = {
 
 const stageText = { verifying: 'Verifying file', extracting: 'Extracting evidence', indexing: 'Indexing evidence' };
 
-const inputStyle = 'mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-sm';
+const inputStyle = 'mt-1.5 w-full rounded-xl border border-border bg-input px-3 py-2 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-sm';
 
 function mergeDocuments(previous: DocumentSummary[], updates: DocumentSummary[]) {
   const rows = new Map(previous.map((document) => [document.documentId, document]));
@@ -345,17 +345,17 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
     <section aria-labelledby="documents-heading" className="workspace-panel min-w-0">
       <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-5">
         <div>
-          <h2 id="documents-heading" className="text-lg font-semibold tracking-[-.025em]">Documents</h2>
+          <h2 id="documents-heading" className="text-lg font-semibold tracking-tight">Documents</h2>
           <p className="mt-0.5 text-sm text-muted-foreground">PDF, TXT, and Markdown</p>
         </div>
       </header>
-      <div className="border-b border-border bg-[#f8faff] px-5 py-4">
+      <div className="border-b border-border bg-muted px-5 py-4">
         <form className="space-y-3" onSubmit={upload} onChange={() => {
           uploadKey.current = undefined;
         }}>
           <fieldset className="space-y-3" disabled={uploading}>
             <label className="block text-sm font-medium">Add a file
-              <input className={`${inputStyle} min-w-0 bg-white file:mr-2 file:cursor-pointer file:border-0 file:bg-transparent file:font-semibold file:text-primary`} type="file" name="file" accept=".pdf,.txt,.md,.markdown" required />
+              <input className={`${inputStyle} min-w-0 file:mr-2 file:cursor-pointer file:border-0 file:bg-transparent file:font-semibold file:text-primary`} type="file" name="file" accept=".pdf,.txt,.md,.markdown" required />
             </label>
             <details className="text-sm">
               <summary className="cursor-pointer font-medium text-muted-foreground focus-visible:outline-primary">Optional document details</summary>
@@ -373,14 +373,14 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
             </details>
             <Button type="submit" className="w-full">{uploading ? 'Uploading…' : 'Upload document'}</Button>
           </fieldset>
-          {uploadError && <p role="alert" className="text-sm text-red-800">{uploadError}</p>}
+          {uploadError && <p role="alert" className="text-sm text-destructive">{uploadError}</p>}
           {(uploading || notice) && <p role="status" className="text-sm text-muted-foreground">{uploading ? 'Sending your file to private storage.' : notice}</p>}
         </form>
       </div>
       <div className="px-5 py-4">
         {libraryNotice && <p role="status" className="mb-2 text-sm text-muted-foreground">{libraryNotice}</p>}
-        {listError && <p role="alert" className="mt-3 text-sm text-red-800">{listError}</p>}
-        {loading && !rows.length && <p role="status" className="mt-3 text-sm text-foreground/75">Loading documents…</p>}
+        {listError && <p role="alert" className="mt-3 text-sm text-destructive">{listError}</p>}
+        {loading && !rows.length && <p role="status" className="mt-3 text-sm text-muted-foreground">Loading documents…</p>}
         {!loading && !rows.length && !listError && (
           <div className="flex items-center gap-3 py-2">
             <span className="document-symbol" aria-hidden="true">FILE</span>
@@ -394,7 +394,7 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
               <div className="min-w-0">
                 <h3 className="wrap-anywhere text-sm font-semibold">{document.name}</h3>
                 {document.name !== document.originalFilename && <p className="wrap-anywhere text-xs text-muted-foreground">{document.originalFilename}</p>}
-                <p className={`mt-1 text-xs font-medium ${document.status === 'READY' ? 'text-[#167049]' : 'text-muted-foreground'}`} role="status">
+                <p className={`mt-1 text-xs font-medium ${document.status === 'READY' ? 'text-success' : 'text-muted-foreground'}`} role="status">
                   {document.status === 'PROCESSING' && document.stage ? stageText[document.stage] : statusText[document.status]}
                   {document.status === 'WAITING_CAPACITY' && document.retryAt &&
                     ` · Next attempt after ${new Date(document.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
@@ -402,7 +402,7 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
                 {document.activeVersionId && document.activeVersionId !== document.versionId && (
                   <p className="mt-1 text-xs text-muted-foreground">The previous version is still available.</p>
                 )}
-                {document.failure && <p className="text-sm text-red-800">{failures[document.failure]}</p>}
+                {document.failure && <p className="text-sm text-destructive">{failures[document.failure]}</p>}
                 <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
                   {document.retryable && (
                     <button type="button" className="min-h-8 text-xs font-semibold text-primary hover:underline disabled:opacity-50" disabled={retrying !== null} onClick={() => void retry(document)}>

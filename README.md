@@ -23,6 +23,8 @@ Each application keeps its local configuration in a Git-ignored environment file
 4. From three terminals, run `npm run dev:web`, `npm run dev:api`, and `npm run dev:worker`. The worker uses the same server environment as the API and connects to Upstash. Stop it when finished to avoid idle Redis usage.
 5. Open `http://localhost:3000`, sign in, and upload a PDF, TXT, or Markdown file. The dashboard polls through verification, extraction, and indexing. **Ready** means search can return evidence from that version. **Retry** resumes a recoverable failure from its last saved checkpoint.
 
+If the document or chat list returns `DATABASE_UNAVAILABLE`, run `npm run phase0:infra -- mongo` to ping the database configured in `server/.env`. If the ping fails, check that the Atlas cluster is active and that your current public IP is allowed in its Network Access list. [Atlas connection troubleshooting](https://www.mongodb.com/docs/atlas/troubleshoot-connection/)
+
 The worker requires the configured OpenAI extraction model and a Pinecone Documents API index with integrated `llama-text-embed-v2` on the stored `chunk_text` field. The existing index is sufficient. On startup and during reconciliation, the worker picks up uploads left in **Awaiting indexing** from Phase 2.
 
 Set `UPLOAD_MAX_BYTES`, `UPLOAD_MAX_PDF_PAGES`, and `UPLOAD_MAX_DOCUMENTS` in the server environment to override the defaults of 10 MiB, 100 PDF pages, and 50 documents per user.

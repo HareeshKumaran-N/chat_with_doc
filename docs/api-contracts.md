@@ -1,6 +1,8 @@
 # Proposed API contracts
 All endpoints except health require verified Clerk authentication; ownership checks for every referenced object. Shared Zod DTOs, consistent safe error shape `{code,message,requestId}`; no stack traces or document text in logs. Paths provisional.
 
+Database connection failures in document and chat routes return 503 with `DATABASE_UNAVAILABLE`. The public health route reports HTTP process liveness.
+
 | Method/path | Purpose |
 |---|---|
 | GET /health | Basic liveness, no secrets |
@@ -23,3 +25,5 @@ Phase 2 document summaries include IDs, metadata, size, optional page count and 
 Phase 3 adds an optional `stage` field (`verifying`, `extracting`, or `indexing`). `WAITING_CAPACITY` includes an ISO `retryAt` timestamp. Search sources use `{ kind: "page", pageNumber }` or `{ kind: "lines", lineStart, lineEnd }` with one-based coordinates. Search returns an empty array when there are no eligible versions or hits. `SEARCH_BUSY` returns 429 and `Retry-After`. `SEARCH_UNAVAILABLE` returns 503. Requests put query text in the body so it stays out of URL logs.
 
 Chat citations include a number, document and version IDs, document name, source locator, and a quote. When a cited version is no longer active or ready, history returns an `invalidated` message with no derived answer text or citations. `CHAT_BUSY` returns 429 with `Retry-After`. `CHAT_UNAVAILABLE` returns 503. Provider errors leave the turn unsaved so the client can repeat the same request.
+
+The chat turn endpoint accepts `Accept: application/x-ndjson` for progressive delivery. It validates citations, checks source access, and saves the turn before writing the first `delta` frame. A final `complete` frame contains the saved turn and its citations. The existing JSON response is the default. If a stream is interrupted, the browser keeps the draft and can retry with the same request ID.

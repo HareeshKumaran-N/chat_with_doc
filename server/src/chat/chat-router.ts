@@ -1,3 +1,4 @@
+import { setTimeout as delay } from 'node:timers/promises';
 import { chatHistorySchema, chatTurnResultSchema, chatTurnSchema, conversationListSchema, documentIdSchema } from '@virallens/shared/api';
 import { json, Router } from 'express';
 import type { RequestHandler } from 'express';
@@ -47,7 +48,34 @@ export function chatRoutes(service: ChatsService) {
 
     if (!question.success) throw new ApiError(400, 'INVALID_REQUEST', 'Send a valid chat question.');
 
-    res.json(chatTurnResultSchema.parse(await service.send(res.locals.userId, parseRouteId(req.params.id), question.data)));
+    const turn = chatTurnResultSchema.parse(await service.send(res.locals.userId, parseRouteId(req.params.id), question.data));
+
+    if (res.destroyed) return;
+
+    res.vary('Accept');
+
+    if (!req.get('Accept')?.split(',').some((value) => value.trim() === 'application/x-ndjson')) {
+      res.json(turn);
+
+      return;
+    }
+
+    // The service verifies and saves the full answer before any answer bytes leave the API.
+    res.type('application/x-ndjson');
+
+    const characters = Array.from(turn.assistant.content);
+
+    const chunkSize = Math.max(4, Math.ceil(characters.length / 24));
+
+    for (let index = 0; index < characters.length; index += chunkSize) {
+      if (res.destroyed) return;
+
+      res.write(JSON.stringify({ type: 'delta', text: characters.slice(index, index + chunkSize).join('') }) + '\n');
+
+      await delay(25);
+    }
+
+    if (!res.destroyed) res.end(JSON.stringify({ type: 'complete', turn }) + '\n');
   });
 
   return router;

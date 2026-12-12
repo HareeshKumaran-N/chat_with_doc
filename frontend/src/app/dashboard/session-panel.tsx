@@ -40,9 +40,9 @@ export function SessionPanel() {
   }
 
   return (
-    <section className="mt-8 max-w-lg rounded-xl border border-border bg-white p-6">
+    <section className="mt-8 max-w-lg rounded-xl border border-border bg-card p-6">
       <h2 className="text-lg font-semibold">API connection</h2>
-      <p role="status" className="mt-2 text-sm text-foreground/75">{messages[state]}</p>
+      <p role="status" className="mt-2 text-sm text-muted-foreground">{messages[state]}</p>
       <Button className="mt-5" type="button" onClick={verify} disabled={!isLoaded || state === 'verifying'}>
         Verify session
       </Button>

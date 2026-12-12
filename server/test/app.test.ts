@@ -3,7 +3,8 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { apiErrorSchema, documentListSchema, documentSummarySchema } from '@virallens/shared/api';
+import { apiErrorSchema, chatTurnStreamEventSchema, documentListSchema, documentSummarySchema } from '@virallens/shared/api';
+import { MongoTopologyClosedError } from 'mongodb';
 import { createApp } from '../src/http/app.ts';
 import type { DocumentsService } from '../src/documents/service.ts';
 import { ApiError } from '../src/http-errors.ts';
@@ -15,6 +16,12 @@ const issuer = 'https://virallens-test.clerk.accounts.dev';
 const { privateKey, publicKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
 
 const { privateKey: otherKey } = generateKeyPairSync('rsa', { modulusLength: 2048 });
+
+const clerk = {
+  secretKey: 'sk_test_local_fixture',
+  publishableKey: `pk_test_${Buffer.from(new URL(issuer).hostname + '$').toString('base64')}`,
+  jwtKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
+};
 
 let listener: Server;
 
@@ -88,11 +95,7 @@ test('deletion uses the verified owner and returns the pending cleanup state', a
 before(async () => {
   const app = createApp({
     appOrigin,
-    clerk: {
-      secretKey: 'sk_test_local_fixture',
-      publishableKey: `pk_test_${Buffer.from(new URL(issuer).hostname + '$').toString('base64')}`,
-      jwtKey: publicKey.export({ type: 'spki', format: 'pem' }).toString(),
-    },
+    clerk,
     documents: {
       service: documentsService, maxBytes: 8, maxPages: 2,
       async search(userId, query) {
@@ -139,6 +142,123 @@ test('health is public and exposes no service configuration', async () => {
   assert.equal(response.status, 200);
 
   assert.deepEqual(await response.json(), { status: 'ok' });
+});
+
+test('chat streams only the saved answer and preserves the JSON response for existing callers', async (t) => {
+  const question = 'What is the policy?';
+
+  const user = { id: documentId, role: 'user' as const, status: 'complete' as const, content: question, citations: [] };
+
+  const assistant = { ...user, id: versionId, role: 'assistant' as const, content: 'The saved response includes Unicode café 📝.' };
+
+  const unexpected = async () => {
+    throw new Error('Unexpected chat operation');
+  };
+
+  const app = createApp({
+    appOrigin, clerk,
+    chats: {
+      create: unexpected, list: unexpected, history: unexpected, original: unexpected,
+      async send(userId, id, turn) {
+        assert.equal(userId, fixtureOwner);
+
+        assert.equal(id, documentId);
+
+        assert.equal(turn.question, question);
+
+        return { user, assistant };
+      },
+    },
+  });
+
+  const server = await new Promise<Server>((resolve) => {
+    const http = app.listen(0, '127.0.0.1', () => resolve(http));
+  });
+
+  t.after(() => new Promise<void>((resolve) => {
+    server.close(() => resolve());
+  }));
+
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/chats/${documentId}/messages`;
+
+  const send = (accept: string) => fetch(url, {
+    method: 'POST', headers: { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json', Accept: accept },
+    body: JSON.stringify({ question, requestId: randomUUID() }),
+  });
+
+  const stream = await send('application/x-ndjson');
+
+  assert.equal(stream.status, 200);
+
+  assert.match(stream.headers.get('Content-Type') ?? '', /^application\/x-ndjson/);
+
+  const frames = (await stream.text()).trim().split('\n').map((line) => chatTurnStreamEventSchema.parse(JSON.parse(line)));
+
+  assert(frames.length > 2);
+
+  assert.equal(frames.flatMap((event) => event.type === 'delta' ? [event.text] : []).join(''), assistant.content);
+
+  assert.deepEqual(frames.at(-1), { type: 'complete', turn: { user, assistant } });
+
+  const json = await send('application/json');
+
+  assert.deepEqual(await json.json(), { user, assistant });
+});
+
+test('document and chat lists report database outages and reconnect for later requests', async (t) => {
+  let attempts = 0;
+
+  const unexpected = async () => {
+    throw new Error('Unexpected chat operation');
+  };
+
+  const app = createApp({
+    appOrigin, clerk,
+    connectDatabase: async () => {
+      attempts++;
+
+      if (attempts <= 2) throw new MongoTopologyClosedError();
+    },
+    documents: { service: documentsService, maxBytes: 8, maxPages: 2 },
+    chats: {
+      create: unexpected, send: unexpected, history: unexpected, original: unexpected,
+      list: async () => ({ conversations: [], nextCursor: null }),
+    },
+  });
+
+  const server = await new Promise<Server>((resolve) => {
+    const http = app.listen(0, '127.0.0.1', () => resolve(http));
+  });
+
+  t.after(() => new Promise<void>((resolve) => {
+    server.close(() => resolve());
+  }));
+
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+
+  assert.equal((await fetch(`${base}/health`)).status, 200);
+
+  assert.equal((await fetch(`${base}/api/documents`)).status, 401);
+
+  assert.equal(attempts, 0);
+
+  const getList = (path: string) => fetch(`${base}/api/${path}`, { headers: { Authorization: `Bearer ${token()}` } });
+
+  for (const path of ['documents', 'chats']) {
+    const response = await getList(path);
+
+    assert.equal(response.status, 503);
+
+    const body = apiErrorSchema.parse(await response.json());
+
+    assert.equal(body.code, 'DATABASE_UNAVAILABLE');
+
+    assert.equal(body.requestId, response.headers.get('X-Request-Id'));
+  }
+
+  for (const response of await Promise.all([getList('documents'), getList('chats')])) assert.equal(response.status, 200);
+
+  assert.equal(attempts, 3);
 });
 
 test('missing and malformed tokens return a safe correlated 401', async () => {

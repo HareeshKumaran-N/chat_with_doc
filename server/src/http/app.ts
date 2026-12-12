@@ -16,6 +16,7 @@ import type { KnowledgeSearch } from '../knowledge/search.ts';
 export function createApp(config: {
   appOrigin: string;
   clerk: Parameters<typeof clerkMiddleware>[0];
+  connectDatabase?: () => Promise<unknown>;
   documents?: { service: DocumentsService; maxBytes: number; maxPages: number; search?: KnowledgeSearch };
   chats?: ChatsService;
 }) {
@@ -44,6 +45,25 @@ export function createApp(config: {
 
   const auth = createSessionMiddleware(config.clerk, config.appOrigin);
 
+  const connectDatabase = config.connectDatabase;
+
+  let databaseConnection: Promise<unknown> | undefined;
+
+  // Share the initial handshake so parallel requests wait for the same result.
+  const requireDatabase: RequestHandler = async (_req, _res, next) => {
+    if (connectDatabase) {
+      databaseConnection ??= connectDatabase().catch((error: unknown) => {
+        databaseConnection = undefined;
+
+        throw error;
+      });
+
+      await databaseConnection;
+    }
+
+    next();
+  };
+
   const session: RequestHandler = (_req, res) => {
     res.json(sessionSchema.parse({ userId: res.locals.userId }));
   };
@@ -51,12 +71,12 @@ export function createApp(config: {
   app.get('/api/session', auth, session);
 
   if (config.chats) {
-    app.use('/api/chats', auth, chatRoutes(config.chats));
+    app.use('/api/chats', auth, requireDatabase, chatRoutes(config.chats));
 
-    app.get('/api/documents/:documentId/versions/:versionId/source', auth, sourceHandler(config.chats));
+    app.get('/api/documents/:documentId/versions/:versionId/source', auth, requireDatabase, sourceHandler(config.chats));
   }
 
-  if (config.documents) app.use('/api/documents', auth, documentRoutes(config.documents.service, config.documents));
+  if (config.documents) app.use('/api/documents', auth, requireDatabase, documentRoutes(config.documents.service, config.documents));
 
   app.use((_req, res) => sendError(res, 404, 'NOT_FOUND', 'Route not found.'));
 

@@ -79,3 +79,9 @@ The developer chose npm to simplify setup for reviewers using Node.js. The three
 
 - Organize the workspace around the document library and conversation. Use system typography, light layered surfaces, a restrained blue accent, and quick press feedback with a reduced-motion alternative. Cite evidence next to the answer and give destructive actions a confirmation dialog.
 - Adapt the shadcn/ui Message and Bubble primitives to the existing frontend. Conversations, document mutations, and source authorization continue through the Express API. [shadcn Chat pattern](https://ui.shadcn.com/docs/ai-elements/radix/chat)
+
+- Use a single system sans-serif stack with separate type scales for display and workspace headings. Share the same surface, text, action, focus, success, and error tokens across Tailwind styles and Clerk's appearance settings.
+
+- Adopt the tweakcn Notebook palette and typography across the app. Merge the registry's light and dark values into the shared theme and preserve the existing layout and DotGrid. Next.js self-hosts Architects Daughter and Fira Code. [Notebook registry](https://tweakcn.com/r/themes/notebook.json)
+
+- Use shadcn Message Scroller with a fixed-height transcript and a separate composer. Group citation controls by file version and retain the individual evidence in the source panel. Stream the saved, validated answer to the browser in small chunks using the existing authenticated chat endpoint. [shadcn Chat](https://ui.shadcn.com/docs/ai-elements/radix/chat)

@@ -1,5 +1,5 @@
 import {
-  apiErrorSchema, chatHistorySchema, chatTurnResultSchema, conversationListSchema, conversationSchema,
+  apiErrorSchema, chatHistorySchema, chatTurnResultSchema, chatTurnStreamEventSchema, conversationListSchema, conversationSchema,
   documentDeletionSchema, documentListSchema, documentSummarySchema, sessionSchema,
 } from '@virallens/shared/api';
 import type { z } from 'zod';
@@ -46,7 +46,7 @@ export class DocumentRequestError extends Error {
   }
 }
 
-async function documentRequest<T>(token: string, path: string, schema: z.ZodType<T>, init?: RequestInit, timeout = 8_000) {
+async function request(token: string, path: string, init?: RequestInit, timeout = 8_000) {
   const headers = new Headers(init?.headers);
 
   headers.set('Authorization', `Bearer ${token}`);
@@ -67,6 +67,12 @@ async function documentRequest<T>(token: string, path: string, schema: z.ZodType
 
     throw new Error('The document request could not be completed.');
   }
+
+  return response;
+}
+
+async function documentRequest<T>(token: string, path: string, schema: z.ZodType<T>, init?: RequestInit, timeout?: number) {
+  const response = await request(token, path, init, timeout);
 
   return schema.parse(await response.json());
 }
@@ -117,10 +123,45 @@ export function getChatMessages(token: string, chatId: string, cursor?: string) 
   return documentRequest(token, `/api/chats/${chatId}/messages${query}`, chatHistorySchema);
 }
 
-export function sendChatQuestion(token: string, chatId: string, question: string, requestId: string) {
-  return documentRequest(token, `/api/chats/${chatId}/messages`, chatTurnResultSchema, {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ question, requestId }),
+export async function sendChatQuestion(token: string, chatId: string, question: string, requestId: string, onDelta: (text: string) => void) {
+  const response = await request(token, `/api/chats/${chatId}/messages`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Accept: 'application/x-ndjson' },
+    body: JSON.stringify({ question, requestId }),
   }, 90_000);
+
+  if (response.headers.get('Content-Type')?.split(';')[0] !== 'application/x-ndjson') {
+    return chatTurnResultSchema.parse(await response.json());
+  }
+
+  const reader = response.body?.pipeThrough(new TextDecoderStream()).getReader();
+
+  let buffer = '';
+
+  try {
+    while (reader) {
+      const { done, value } = await reader.read();
+
+      if (done) break;
+
+      const lines = (buffer + value).split('\n');
+
+      buffer = lines.pop() ?? '';
+
+      for (const line of lines) {
+        if (!line) continue;
+
+        const event = chatTurnStreamEventSchema.parse(JSON.parse(line));
+
+        if (event.type === 'complete') return event.turn;
+
+        onDelta(event.text);
+      }
+    }
+  } finally {
+    await reader?.cancel().catch(() => undefined);
+  }
+
+  throw new Error('The answer stream ended early. Send your question again to recover the response.');
 }
 
 export async function downloadSource(token: string, documentId: string, versionId: string) {

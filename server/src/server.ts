@@ -33,6 +33,7 @@ try {
   const app = createApp({
     appOrigin: env.APP_ORIGIN,
     clerk: { secretKey: env.CLERK_SECRET_KEY, publishableKey: env.CLERK_PUBLISHABLE_KEY },
+    connectDatabase: () => documents.client.connect(),
     documents: {
       service: documents.service, maxBytes: documents.env.UPLOAD_MAX_BYTES, maxPages: documents.env.UPLOAD_MAX_PDF_PAGES,
       search,

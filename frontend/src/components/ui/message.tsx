@@ -9,7 +9,7 @@ export function Message({ align = 'start', className, ...props }: ComponentProps
 export function Bubble({ variant = 'outline', className, ...props }: ComponentProps<'div'> & { variant?: 'outline' | 'tinted' }) {
   return (
     <div data-slot="bubble" data-variant={variant} className={cn(
-      'group/bubble flex w-fit min-w-0 max-w-[90%] flex-col gap-1 rounded-2xl border border-border bg-[#fcfdff] px-4 py-3 data-[variant=tinted]:border-transparent data-[variant=tinted]:bg-[#edf2ff] sm:max-w-[85%]',
+      'group/bubble flex w-fit min-w-0 max-w-[90%] flex-col gap-1 rounded-2xl border border-border bg-card px-4 py-3 data-[variant=tinted]:border-transparent data-[variant=tinted]:bg-accent data-[variant=tinted]:text-accent-foreground sm:max-w-[85%]',
       className,
     )} {...props} />
   );

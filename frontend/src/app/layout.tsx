@@ -1,9 +1,27 @@
 import { ClerkProvider } from '@clerk/nextjs';
 import type { Metadata } from 'next';
+import { Architects_Daughter, Fira_Code } from 'next/font/google';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
+import { AppBackground } from '@/components/app-background';
+import { HeaderUser } from '@/components/header-user';
 import { hasClerkConfig } from '@/lib/clerk-config';
 import './globals.css';
+
+const architectsDaughter = Architects_Daughter({
+  subsets: ['latin'],
+  weight: '400',
+  variable: '--font-notebook-sans',
+  display: 'swap',
+});
+
+const firaCode = Fira_Code({
+  subsets: ['latin'],
+  variable: '--font-notebook-code',
+  fallback: ['Courier New', 'monospace'],
+  adjustFontFallback: false,
+  display: 'swap',
+});
 
 export const metadata: Metadata = {
   title: 'ViralLens',
@@ -11,14 +29,17 @@ export const metadata: Metadata = {
 };
 
 export default function Layout({ children }: { children: ReactNode }) {
+  const clerkConfigured = hasClerkConfig();
+
   const content = (
     <>
-      <header className="border-b border-border bg-white/80 backdrop-blur-xl">
-        <nav aria-label="Main" className="mx-auto flex h-15 max-w-[88rem] items-center px-5 sm:px-8">
+      <header>
+        <nav aria-label="Main" className="mx-auto flex h-15 max-w-[88rem] items-center justify-between gap-4 px-5 sm:px-8">
           <Link href="/" className="inline-flex items-center gap-2.5 font-semibold tracking-tight">
             <span className="brand-mark" aria-hidden="true">VL</span>
             ViralLens
           </Link>
+          {clerkConfigured && <HeaderUser />}
         </nav>
       </header>
       {children}
@@ -26,10 +47,27 @@ export default function Layout({ children }: { children: ReactNode }) {
   );
 
   return (
-    <html lang="en">
-      <body className="min-h-dvh antialiased">
-        {hasClerkConfig() ? (
-          <ClerkProvider signInUrl="/sign-in" signUpUrl="/sign-up" signInFallbackRedirectUrl="/dashboard" signUpFallbackRedirectUrl="/dashboard">
+    <html lang="en" className={`${architectsDaughter.variable} ${firaCode.variable}`}>
+      <body className="isolate min-h-dvh antialiased">
+        <AppBackground />
+        {clerkConfigured ? (
+          <ClerkProvider
+            signInUrl="/sign-in"
+            signUpUrl="/sign-up"
+            signInFallbackRedirectUrl="/dashboard"
+            signUpFallbackRedirectUrl="/dashboard"
+            appearance={{
+              variables: {
+                fontFamily: 'var(--font-sans)',
+                colorPrimary: 'var(--primary)',
+                colorPrimaryForeground: 'var(--primary-foreground)',
+                colorBackground: 'var(--card)',
+                colorForeground: 'var(--foreground)',
+                colorMutedForeground: 'var(--muted-foreground)',
+                colorDanger: 'var(--destructive)',
+              },
+            }}
+          >
             {content}
           </ClerkProvider>
         ) : content}

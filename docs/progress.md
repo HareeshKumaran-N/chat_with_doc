@@ -81,3 +81,16 @@ Phase 5 is ready for review. Phase 6 adds the document management controls and p
 - Redesigned the welcome screen and workspace using Apple-inspired typography, restrained color and motion, and a responsive library and chat layout.
 - Added replacement and deletion dialogs, visible retry and replacement states, and chat evidence built on the shadcn Message and Bubble patterns.
 - Lint, production build, and all 22 automated tests passed. A signed-in browser smoke passed for the document and chat controls using mocked API responses. [Evaluation results](evaluation.md)
+
+- The free React Bits DotGrid is mounted once in the frontend root layout. It uses theme colors, gentle desktop pointer feedback, and a static fallback for touch, reduced motion, and unavailable WebGL. A Chromium smoke test verified these paths and checked the shared background on the landing, sign-in, and authenticated dashboard screens. Dashboard document and chat responses were mocked.
+
+- Unified the landing, dashboard, and Clerk appearance around shared color tokens and separate heading scales within the same system font stack. Frontend lint, the production build, contrast checks on the primary text and control pairs, and the responsive browser smoke passed.
+
+- Added Enter-to-send, grouped source evidence, a fixed-height scrollable transcript, and progressive delivery of checked answers. The landing page shows one action based on the Clerk session, with a borderless header. The endpoint regression and a signed-in Chromium run with synthetic stream frames passed.
+
+- Moved the signed-in Clerk avatar to the shared navbar and gave compact chat controls Lucide icons with accessible labels. The transcript follows streamed replies at the latest message and offers a jump back after scrolling into history.
+
+### MongoDB connection regression
+
+- With the installed MongoDB driver, overlapping reads against an unreachable address reproduced both `MongoServerSelectionError` and `MongoTopologyClosedError`. Document and chat routes now wait for one shared initial connection attempt. A failed attempt can be retried by a later request, and known connection failures return a safe 503.
+- The configured Atlas ping still fails. A separate probe found a TLS handshake alert from each of the three configured members. Local tests exercise the API response and recovery using a simulated outage.

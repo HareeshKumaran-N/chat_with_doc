@@ -7,6 +7,7 @@ export const apiErrorSchema = z.strictObject({
     'UNAUTHENTICATED', 'NOT_FOUND', 'INTERNAL_ERROR', 'INVALID_REQUEST', 'UPLOAD_TOO_LARGE',
     'UNSUPPORTED_MEDIA', 'INVALID_DOCUMENT', 'DOCUMENT_LIMIT', 'CONFLICT', 'UPLOAD_IN_PROGRESS',
     'UPLOAD_BUSY', 'STORAGE_UNAVAILABLE', 'SEARCH_BUSY', 'SEARCH_UNAVAILABLE', 'CHAT_BUSY', 'CHAT_UNAVAILABLE',
+    'DATABASE_UNAVAILABLE',
   ]),
   message: z.string(),
   requestId: z.uuid(),
@@ -105,3 +106,8 @@ export const chatQuestionSchema = z.string().trim().min(1).max(400).refine((valu
 
 export const chatTurnSchema = z.strictObject({ question: chatQuestionSchema, requestId: z.uuid() });
 export const chatTurnResultSchema = z.strictObject({ user: chatMessageSchema, assistant: chatMessageSchema });
+
+export const chatTurnStreamEventSchema = z.discriminatedUnion('type', [
+  z.strictObject({ type: z.literal('delta'), text: z.string().min(1) }),
+  z.strictObject({ type: z.literal('complete'), turn: chatTurnResultSchema }),
+]);
