@@ -1,6 +1,7 @@
 import { DelayedError, UnrecoverableError, Worker } from 'bullmq';
 import { Redis } from 'ioredis';
 import { z } from 'zod';
+import { createDocumentCleanup } from '../documents/cleanup.ts';
 import { documentJobSchema } from '../documents/queue.ts';
 import { createDocumentsRuntime, createProviderRuntime } from '../documents/runtime.ts';
 import { ingestionEnv, readEnv } from '../config/env.ts';
@@ -26,6 +27,12 @@ try {
   }
 
   const providers = createProviderRuntime(env.REDIS_URL, ingestEnv);
+
+  const reconcileCleanup = createDocumentCleanup(runtime.client, runtime.db, {
+    removeOriginal: runtime.storage.removeOriginal,
+    removeVersion: providers.index.removeVersion,
+    removeVersionJobs: runtime.queue.removeVersionJobs,
+  });
 
   const ingest = createIngestion({
     client: runtime.client, db: runtime.db, readOriginal: runtime.storage.read, index: providers.index,
@@ -73,7 +80,7 @@ try {
   function reconcile() {
     if (running || closing) return;
 
-    running = service.reconcile(true).catch(() => console.error('Document reconciliation will retry.'))
+    running = service.reconcile(true).then(reconcileCleanup).catch(() => console.error('Document reconciliation will retry.'))
       .finally(() => {
         running = undefined;
       });

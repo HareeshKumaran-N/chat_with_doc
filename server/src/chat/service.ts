@@ -243,7 +243,19 @@ export function createChatsService({ client, db, retrieve, model, reserve, readO
 
       const active = await findActiveSourceVersions(userId, suppliedLocations, session);
 
-      const checked = suppliedLocations.every((source) => active.has(locationKey(source))) ? answer : abstention;
+      let checked = suppliedLocations.every((source) => active.has(locationKey(source))) ? answer : abstention;
+
+      if (checked.citations.length) {
+        const sources = [...new Map(suppliedLocations.map((source) => [locationKey(source), source])).values()];
+
+        // A source transition must conflict with an in-flight answer transaction.
+        const fenced = await documents.updateMany({
+          userId, lifecycle: 'ACTIVE',
+          $or: sources.map(({ documentId, versionId }) => ({ _id: documentId, activeVersionId: versionId })),
+        }, { $inc: { evidenceRevision: 1 } }, { session });
+
+        if (fenced.matchedCount !== sources.length) checked = abstention;
+      }
 
       const shared = { ...scope, requestId, createdAt: now, updatedAt: now };
 

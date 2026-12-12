@@ -33,7 +33,7 @@ export function createApp(config: {
 
   app.use(cors({
     origin: (origin, callback) => callback(null, origin === config.appOrigin),
-    methods: ['GET', 'POST'],
+    methods: ['GET', 'POST', 'DELETE'],
     allowedHeaders: ['Authorization', 'Content-Type', 'Idempotency-Key'],
     exposedHeaders: ['X-Request-Id', 'Retry-After', 'Content-Disposition'],
   }));

@@ -30,6 +30,11 @@ const fixtureDocument = { documentId, versionId, name: 'Monthly notes', original
 const fixtureOwner = 'user_Phase1Owner';
 
 const documentsService: DocumentsService = {
+  async requestDeletion(userId, id) {
+    if (userId !== fixtureOwner || id !== documentId) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
+
+    return { documentId: id, lifecycle: 'DELETING' };
+  },
   async upload(userId, key, input) {
     assert.equal(userId, fixtureOwner);
 
@@ -42,6 +47,11 @@ const documentsService: DocumentsService = {
   },
   async list(userId) {
     return { documents: userId === fixtureOwner ? [fixtureDocument] : [], nextCursor: null };
+  },
+  async replace(userId, id, key, input) {
+    if (userId !== fixtureOwner || id !== documentId) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
+
+    return this.upload(userId, key, input);
   },
   async detail(userId, id) {
     if (userId !== fixtureOwner || id !== documentId) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
@@ -56,6 +66,24 @@ const documentsService: DocumentsService = {
     return fixtureDocument;
   },
 };
+
+test('deletion uses the verified owner and returns the pending cleanup state', async () => {
+  const url = `${address}/api/documents/${documentId}`;
+
+  assert.equal((await fetch(url, { method: 'DELETE' })).status, 401);
+
+  const outsider = await fetch(url, {
+    method: 'DELETE', headers: { Authorization: `Bearer ${token(appOrigin, privateKey, 'user_Other')}` },
+  });
+
+  assert.equal(outsider.status, 404);
+
+  const accepted = await fetch(url, { method: 'DELETE', headers: { Authorization: `Bearer ${token()}` } });
+
+  assert.equal(accepted.status, 202);
+
+  assert.deepEqual(await accepted.json(), { documentId, lifecycle: 'DELETING' });
+});
 
 before(async () => {
   const app = createApp({
@@ -230,4 +258,20 @@ test('requires a verified session and a strict JSON search query', async () => {
   assert.equal(busy.status, 429);
 
   assert.equal(busy.headers.get('Retry-After'), '5');
+});
+
+test('replacement uses the verified owner and the same multipart limits as upload', async () => {
+  const url = `${address}/api/documents/${documentId}/versions`;
+
+  const headers = { Authorization: `Bearer ${token()}`, 'Idempotency-Key': randomUUID() };
+
+  assert.equal((await fetch(url, { method: 'POST' })).status, 401);
+
+  assert.equal((await fetch(url, { method: 'POST', headers, body: multipart(9) })).status, 413);
+
+  const outsider = { ...headers, Authorization: `Bearer ${token(appOrigin, privateKey, 'user_Other')}` };
+
+  assert.equal((await fetch(url, { method: 'POST', headers: outsider, body: multipart(8) })).status, 404);
+
+  assert.equal((await fetch(url, { method: 'POST', headers, body: multipart(8) })).status, 202);
 });

@@ -9,9 +9,9 @@ All endpoints except health require verified Clerk authentication; ownership che
 | GET /api/documents | Owner-scoped list, newest ID first. Query `limit` defaults to 20 (maximum 50). Optional `cursor` takes the previous `nextCursor`. Returns `{ documents, nextCursor }`. |
 | GET /api/documents/:id | Owner-scoped metadata and current version status. |
 | POST /api/documents/search | Authenticated semantic retrieval. Send JSON `{ "q": "..." }` with 1–400 characters. Returns `{ matches: [{ documentId, versionId, name, source, excerpt }] }` with up to eight hits from owned, active, ready versions. |
-| POST /api/documents/:id/versions | Explicit replacement multipart; 202 |
+| POST /api/documents/:id/versions | Upload a new file for an owned, ready document using multipart `file` and a UUID `Idempotency-Key`. Returns 202 with the pending version and current active version IDs. The document keeps its name, description, and tags. The active version stays available until the replacement becomes searchable. |
 | POST /api/documents/:id/versions/:versionId/retry | Requeue a stored or recoverable failed version, returning the updated summary with HTTP 202. Duplicate requests converge on the same job. |
-| DELETE /api/documents/:id | Tombstone + schedule cleanup; 202; visible deletion status until complete |
+| DELETE /api/documents/:id | Tombstone an owned document immediately. Returns `202` with `{documentId, lifecycle:"DELETING"}`, or `200` with `"DELETED"` after verified cleanup. Repeating the request returns the current state. |
 | GET /api/documents/:id/versions/:versionId/source | Authenticated attachment of the verified original. Foreign and inactive versions return 404. |
 | POST /api/chats | Create an owned conversation and return HTTP 201. |
 | GET /api/chats | List up to 20 owned conversations with optional `cursor` and returned `nextCursor`. |

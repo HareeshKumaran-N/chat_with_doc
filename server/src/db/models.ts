@@ -26,12 +26,18 @@ export const documentSchema = z.strictObject({
   pendingVersionId: id.optional(),
   uploadKey: z.uuid().optional(),
   uploadFingerprint: z.string().optional(),
+  deletionRequestedAt: z.date().optional(),
+  deleteCheckAt: z.date().optional(),
+  deletedAt: z.date().optional(),
+  evidenceRevision: z.number().int().nonnegative().optional(),
 });
 
 export const versionSchema = z.strictObject({
   ...owned,
   documentId: id,
   versionNumber: positiveInteger,
+  replacementKey: z.uuid().optional(),
+  replacementFingerprint: z.string().optional(),
   objectKey: z.string().min(1),
   originalFilename: z.string().min(1),
   mimeType: z.enum(['application/pdf', 'text/plain', 'text/markdown']),
@@ -56,6 +62,10 @@ export const versionSchema = z.strictObject({
   upsertedBatches: z.number().int().nonnegative().optional(),
   extractionDone: z.boolean().optional(),
   indexTarget: z.string().optional(),
+  purgeAfter: z.date().optional(),
+  purgedAt: z.date().optional(),
+  indexWriteUntil: z.date().optional(),
+  queueWriteUntil: z.date().optional(),
 });
 
 export type DocumentRecord = z.infer<typeof documentSchema>;
@@ -100,13 +110,16 @@ export const collectionIndexes: Record<string, IndexDescription[]> = {
   documents: [
     { key: { userId: 1, lifecycle: 1 } },
     { key: { userId: 1, lifecycle: 1, _id: -1 } },
+    { key: { lifecycle: 1, deleteCheckAt: 1 } },
     { key: { userId: 1, uploadKey: 1 }, unique: true, partialFilterExpression: { uploadKey: { $exists: true } } },
   ],
   document_versions: [
     { key: { userId: 1, documentId: 1, versionNumber: -1 } },
     { key: { documentId: 1, versionNumber: 1 }, unique: true },
+    { key: { documentId: 1, replacementKey: 1 }, unique: true, partialFilterExpression: { replacementKey: { $exists: true } } },
     { key: { nextReconcileAt: 1 } },
     { key: { status: 1 } },
+    { key: { purgeAfter: 1 } },
   ],
   extractions: [
     { key: { userId: 1, versionId: 1, segmentIndex: 1 } },
@@ -116,6 +129,7 @@ export const collectionIndexes: Record<string, IndexDescription[]> = {
   messages: [
     { key: { userId: 1, conversationId: 1, createdAt: 1 } },
     { key: { userId: 1, 'citations.versionId': 1 } },
+    { key: { userId: 1, 'citations.documentId': 1 } },
     { key: { userId: 1, conversationId: 1, ordinal: -1 }, unique: true, partialFilterExpression: { ordinal: { $exists: true } } },
     { key: { userId: 1, conversationId: 1, requestId: 1, role: 1 }, unique: true, partialFilterExpression: { requestId: { $exists: true } } },
   ],

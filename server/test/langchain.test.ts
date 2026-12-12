@@ -37,6 +37,7 @@ test('LangChain preserves high-detail PDF input and truncation without retrying 
     assert.equal(body.max_output_tokens, 4000);
 
     assert.equal(body.text.format.strict, true);
+
     assert.equal(body.text.format.schema.properties.pages.items.properties.blocks.items.anyOf.length, 3);
 
     assert(body.input.some((entry: { content?: { type: string; detail?: string }[] }) =>

@@ -14,6 +14,10 @@ export const apiErrorSchema = z.strictObject({
 
 export const documentIdSchema = z.string().regex(/^[a-f0-9]{24}$/);
 
+export const documentDeletionSchema = z.strictObject({
+  documentId: documentIdSchema, lifecycle: z.enum(['DELETING', 'DELETED']),
+});
+
 export const documentStatusSchema = z.enum([
   'UPLOADING', 'STORED', 'QUEUED', 'PROCESSING', 'AWAITING_INDEX', 'WAITING_CAPACITY', 'READY', 'FAILED', 'SUPERSEDED', 'CANCELLED',
 ]);

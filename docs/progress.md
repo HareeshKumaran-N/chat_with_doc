@@ -67,3 +67,11 @@ Phase 4 passed its exit criterion and is ready for developer review. [Evaluation
 
 - PDF extraction, follow-up rewriting, and chat answers now use LangChain's OpenAI adapter. The existing provider, checkpoint format, and citation validation are preserved.
 - Verified all five live synthetic PDF evidence cases and the live chat rewrite, cited answer, and abstention checks. The direct SDK still runs the Phase 0 comparison probe. [Evaluation results](evaluation.md)
+
+## Phase 5 · Document lifecycle
+
+- Started with the replacement API. It reuses upload validation and queues a new immutable version while search and source downloads continue using the current version. The worker swaps versions after verifying index visibility.
+- Replacement and deletion passed the HTTP tests and both integration suites on a temporary local MongoDB replica set. The configured Atlas cluster was unreachable, so the Atlas-hosted rerun remains unverified.
+- Added deletion tombstones and worker cleanup of originals, search records, jobs, extractions, and assistant citations. Separate live provider checks verified scoped cleanup in B2, Pinecone, and Upstash.
+
+Phase 5 is ready for review. Phase 6 adds the document management controls and polishes chat. [Evaluation results](evaluation.md)

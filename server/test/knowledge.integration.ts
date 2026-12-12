@@ -5,6 +5,7 @@ import { PDFDocument } from 'pdf-lib';
 import { createChatsService } from '../src/chat/service.ts';
 import { collectionIndexes } from '../src/db/models.ts';
 import type { DocumentRecord, ExtractionRecord, VersionRecord } from '../src/db/models.ts';
+import { createDocumentCleanup } from '../src/documents/cleanup.ts';
 import type { DocumentJob, DocumentQueue } from '../src/documents/queue.ts';
 import { createDocumentsService } from '../src/documents/service.ts';
 import type { OriginalStorage } from '../src/documents/storage.ts';
@@ -104,6 +105,8 @@ const documents = db.collection<DocumentRecord>('documents');
 const evidence = db.collection<ExtractionRecord>('extractions');
 
 const now = new Date();
+
+await client.connect();
 
 try {
   for (const [name, indexes] of Object.entries(collectionIndexes)) await db.collection(name).createIndexes(indexes);
@@ -333,6 +336,129 @@ try {
   assert.deepEqual(await search(user, 'Rail'), { matches: [] });
 
   console.log('PASS Atlas checkpoint resume, rate-limit wait, visibility gating, historical migration, idempotence, and tenant/lifecycle scoping.');
+
+  // Restore the synthetic document after the chat invalidation check.
+  await documents.updateOne({ _id: document, userId: user }, { $set: { lifecycle: 'ACTIVE' } });
+
+  const replacementKey = randomUUID();
+
+  const replacement = await service.replace(user, fixture.documentId, replacementKey, input);
+
+  assert.equal(replacement.activeVersionId, fixture.versionId);
+
+  assert.notEqual(replacement.versionId, fixture.versionId);
+
+  assert.equal((await service.replace(user, fixture.documentId, replacementKey, input)).versionId, replacement.versionId);
+
+  await assert.rejects(service.replace(other, fixture.documentId, randomUUID(), input), denied);
+
+  await assert.rejects(service.replace(user, fixture.documentId, randomUUID(), input), (error) =>
+    error instanceof ApiError && error.status === 409);
+
+  assert((await search(user, 'Rail')).matches.every((hit) => hit.versionId === fixture.versionId));
+
+  const replacementJob = `verify-${replacement.versionId}-0`;
+
+  await service.verify(jobs.get(replacementJob)!, replacementJob, 1, ingest);
+
+  assert.equal((await service.detail(user, fixture.documentId)).activeVersionId, replacement.versionId);
+
+  assert.equal((await versions.findOne({ _id: version }))?.status, 'SUPERSEDED');
+
+  const replacementHits = (await search(user, 'Rail')).matches;
+
+  assert(replacementHits.length && replacementHits.every((hit) => hit.versionId === replacement.versionId));
+
+  await assert.rejects(chat.original(user, fixture.documentId, fixture.versionId), denied);
+
+  assert.equal((await chat.history(user, conversation.id)).messages[1].status, 'invalidated');
+
+  console.log('PASS replacement idempotency, owner checks, active-version swap, and stale-source exclusion.');
+
+  await assert.rejects(service.requestDeletion(other, fixture.documentId), denied);
+
+  assert.equal((await service.requestDeletion(user, fixture.documentId)).lifecycle, 'DELETING');
+
+  assert.equal((await service.requestDeletion(user, fixture.documentId)).lifecycle, 'DELETING');
+
+  assert.deepEqual(await search(user, 'Rail'), { matches: [] });
+
+  await assert.rejects(chat.original(user, fixture.documentId, replacement.versionId), denied);
+
+  const quota = db.collection<{ _id: string; count: number }>('document_quotas');
+
+  assert.equal((await quota.findOne({ _id: user }))?.count, 0);
+
+  const removed = new Set<string>();
+
+  let originalsRemoved = false;
+
+  const cleanup = createDocumentCleanup(client, db, {
+    async removeOriginal(key) {
+      assert(key.startsWith(`users/${user}/documents/${fixture.documentId}/`));
+
+      return originalsRemoved;
+    },
+    async removeVersion(owner, host, versionId) {
+      assert.equal(owner, user);
+
+      assert.equal(host, 'synthetic-index');
+
+      removed.add(versionId);
+
+      for (const [id, chunk] of vectors) if (chunk.versionId === versionId) vectors.delete(id);
+
+      return true;
+    },
+    async removeVersionJobs(versionId) {
+      for (const [id, job] of jobs) if (job.versionId === versionId) jobs.delete(id);
+    },
+  });
+
+  // A fresh writer lease keeps both versions outside physical cleanup.
+  await versions.updateMany({ userId: user, documentId: document }, {
+    $set: { indexWriteUntil: new Date(Date.now() + 60_000) },
+  });
+
+  await cleanup();
+
+  assert.equal(removed.size, 0);
+
+  await versions.updateMany({ userId: user, documentId: document }, { $unset: { indexWriteUntil: '', queueWriteUntil: '' } });
+
+  await documents.updateOne({ _id: document, userId: user }, { $set: { deleteCheckAt: new Date(0) } });
+
+  await cleanup();
+
+  assert.equal((await service.requestDeletion(user, fixture.documentId)).lifecycle, 'DELETING');
+
+  originalsRemoved = true;
+
+  await versions.updateMany({ userId: user, documentId: document }, { $set: { purgeAfter: new Date(0) } });
+
+  await documents.updateOne({ _id: document, userId: user }, { $set: { deleteCheckAt: new Date(0) } });
+
+  await cleanup();
+
+  assert.deepEqual(removed, new Set([fixture.versionId, replacement.versionId]));
+
+  assert.equal(vectors.size, 0);
+
+  assert.equal(jobs.size, 0);
+
+  assert.equal(await evidence.countDocuments({ documentId: document }), 0);
+
+  assert.equal(await versions.countDocuments({ documentId: document }), 0);
+
+  assert.equal((await service.requestDeletion(user, fixture.documentId)).lifecycle, 'DELETED');
+
+  const savedMessage = await db.collection('messages').findOne({ userId: user, role: 'assistant', invalidatedAt: { $exists: true } });
+
+  assert.deepEqual(savedMessage?.citations, []);
+
+  assert(!savedMessage?.content.includes('96'));
+
+  console.log('PASS deletion tombstone, writer lease, cleanup, and chat redaction.');
 } finally {
   try {
     await db.dropDatabase();

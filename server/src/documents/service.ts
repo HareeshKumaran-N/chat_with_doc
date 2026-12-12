@@ -140,6 +140,8 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
 
     const jobId = documentJobId(version._id.toHexString(), version.generation ?? 0);
 
+    if (!(await versions.updateOne(filter, { $max: { queueWriteUntil: schedule() } })).matchedCount) return;
+
     try {
       await queue.enqueue(payloadFor(version), jobId);
     } catch {
@@ -169,21 +171,101 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
   async function upload(userId: string, key: string, input: ValidatedUpload) {
     const { document, newVersion } = await reserve(userId, key, input);
 
+    if (document.lifecycle !== 'ACTIVE') throw new ApiError(409, 'CONFLICT', 'This upload key belongs to a deleted document.');
+
     if (document.uploadFingerprint !== input.fingerprint) throw new ApiError(409, 'CONFLICT', 'This upload key belongs to a different request.');
 
-    const version = newVersion ?? await ownedVersion(document);
+    const version = newVersion ?? await versions.findOne({ userId, documentId: document._id, versionNumber: 1 }) ?? notFound();
+
+    return storeUpload(document, version, Boolean(newVersion), input);
+  }
+
+  async function replace(userId: string, documentId: string, key: string, input: ValidatedUpload) {
+    const scope = { _id: new ObjectId(documentId), userId, lifecycle: 'ACTIVE' as const };
+
+    const { document, version, isNew } = await client.withSession((session) => session.withTransaction(async () => {
+      const document = await documents.findOne(scope, { session }) ?? notFound();
+
+      const versionScope = { documentId: document._id, userId };
+
+      const previous = await versions.findOne({ ...versionScope, replacementKey: key }, { session });
+
+      if (previous) {
+        if (previous.replacementFingerprint !== input.fingerprint) throw new ApiError(409, 'CONFLICT', 'This replacement key belongs to a different request.');
+
+        return { document, version: previous, isNew: false };
+      }
+
+      if (!document.activeVersionId) throw new ApiError(409, 'CONFLICT', 'Wait until the original version is ready before replacing it.');
+
+      if (document.pendingVersionId) {
+        const pending = await versions.findOne({ ...versionScope, _id: document.pendingVersionId }, { session });
+
+        if (pending?.status !== 'FAILED' || pending.failure === 'ENQUEUE_FAILED') {
+          throw new ApiError(409, 'CONFLICT', 'A replacement is already in progress.');
+        }
+
+        await versions.updateOne({ ...versionScope, _id: pending._id, status: 'FAILED' }, {
+          $set: { status: 'SUPERSEDED', updatedAt: new Date(), purgeAfter: new Date() }, $unset: { nextReconcileAt: '', failure: '' },
+        }, { session });
+      }
+
+      const latest = await versions.findOne(versionScope, { session, sort: { versionNumber: -1 } });
+
+      const now = new Date();
+
+      const _id = new ObjectId();
+
+      const uploadLease = newLease();
+
+      const version: VersionRecord = {
+        ...versionScope, _id, versionNumber: (latest?.versionNumber ?? 0) + 1,
+        replacementKey: key, replacementFingerprint: input.fingerprint,
+        objectKey: `users/${userId}/documents/${document._id}/${_id}.${input.extension}`,
+        originalFilename: input.originalFilename, mimeType: input.mimeType, byteSize: input.bytes.length,
+        ...(input.pageCount === undefined ? {} : { pageCount: input.pageCount }),
+        sha256: input.sha256, status: 'UPLOADING', attempts: 0, generation: 0,
+        uploadLease, nextReconcileAt: uploadLease.until, createdAt: now, updatedAt: now,
+      };
+
+      await documents.updateOne(scope, { $set: { pendingVersionId: _id, updatedAt: now } }, { session });
+
+      await versions.insertOne(version, { session });
+
+      return { document, version, isNew: true };
+    }));
+
+    return storeUpload(document, version, isNew, input);
+  }
+
+  async function storeUpload(document: DocumentRecord, version: VersionRecord, isNew: boolean, input: ValidatedUpload) {
 
     if (version.status !== 'UPLOADING') return summary(document, version);
 
-    const claimed = newVersion ?? await acquireUploadLease(version);
+    const claimed = isNew ? version : await acquireUploadLease(version);
 
     if (!claimed) throw new ApiError(409, 'UPLOAD_IN_PROGRESS', 'This upload is still being handled. Retry with the same file shortly.');
 
     let objectVersionId: string;
 
     try {
-      objectVersionId = (!newVersion && await storage.head(claimed)) || await storage.put(claimed, input.bytes, input.mimeType);
-    } catch {
+      const existing = !isNew ? await storage.head(claimed) : null;
+
+      if (existing) {
+        objectVersionId = existing;
+      } else {
+        const canWrite = await versions.updateOne({
+          ...versionFilter(claimed), status: 'UPLOADING', 'uploadLease.token': claimed.uploadLease?.token,
+          'uploadLease.until': { $gt: new Date() },
+        }, { $set: { 'uploadLease.until': new Date(Date.now() + 120_000) } });
+
+        if (!canWrite.matchedCount) throw new ApiError(409, 'UPLOAD_IN_PROGRESS', 'This upload lease is no longer available.');
+
+        objectVersionId = await storage.put(claimed, input.bytes, input.mimeType);
+      }
+    } catch (error) {
+      if (error instanceof ApiError) throw error;
+
       throw new ApiError(503, 'STORAGE_UNAVAILABLE', 'Storage did not confirm the upload. Retry with the same file.');
     }
 
@@ -191,11 +273,13 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
 
     if (stored) await enqueue(stored);
 
-    const latest = await ownedVersion(document);
+    const current = await ownedDocument(document.userId, document._id.toHexString());
+
+    const latest = await ownedVersion(current, version._id);
 
     if (latest.status === 'UPLOADING') throw new ApiError(409, 'UPLOAD_IN_PROGRESS', 'This upload is still being handled.');
 
-    return summary(document, latest);
+    return summary(current, latest);
   }
 
   async function list(userId: string, { cursor, limit }: { cursor?: string; limit: number }) {
@@ -228,6 +312,32 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
     const document = await ownedDocument(userId, documentId);
 
     return summary(document, await ownedVersion(document));
+  }
+
+  async function requestDeletion(userId: string, documentId: string) {
+    const scope = { _id: new ObjectId(documentId), userId };
+
+    return client.withSession((session) => session.withTransaction(async () => {
+      const document = await documents.findOne(scope, { session }) ?? notFound();
+
+      if (document.lifecycle !== 'ACTIVE') return { documentId, lifecycle: document.lifecycle };
+
+      const now = new Date();
+
+      await documents.updateOne(scope, {
+        $set: { lifecycle: 'DELETING', deletionRequestedAt: now, deleteCheckAt: now, updatedAt: now },
+        $unset: { activeVersionId: '', pendingVersionId: '' },
+      }, { session });
+
+      await versions.updateMany({ userId, documentId: scope._id, purgedAt: { $exists: false } }, {
+        $set: { status: 'CANCELLED', purgeAfter: now, updatedAt: now },
+        $unset: { nextReconcileAt: '', processingToken: '', retryAt: '', failure: '', stage: '' },
+      }, { session });
+
+      await quotas.updateOne({ _id: userId, count: { $gt: 0 } }, { $inc: { count: -1 } }, { session });
+
+      return { documentId, lifecycle: 'DELETING' as const };
+    }));
   }
 
   async function retry(userId: string, documentId: string, versionId: string) {
@@ -369,7 +479,7 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
       return failure;
     }
 
-    await versions.updateOne({ ...versionFilter(claimed), status: 'PROCESSING' }, {
+    await versions.updateOne({ ...versionFilter(claimed), status: 'PROCESSING', processingToken: claimed.processingToken }, {
       $set: { status: 'AWAITING_INDEX', updatedAt: new Date() },
       $unset: { nextReconcileAt: '', processingToken: '', stage: '' },
     });
@@ -396,6 +506,14 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
       }, { session });
 
       if (!removed.deletedCount) return;
+
+      if (claimed.replacementKey) {
+        await documents.updateOne({ _id: claimed.documentId, userId: claimed.userId, pendingVersionId: claimed._id }, {
+          $unset: { pendingVersionId: '' }, $set: { updatedAt: new Date() },
+        }, { session });
+
+        return;
+      }
 
       await documents.deleteOne({ _id: claimed.documentId, userId: claimed.userId, pendingVersionId: claimed._id }, { session });
 
@@ -453,7 +571,11 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
         } else if (claimed.status === 'STORED' || claimed.failure === 'ENQUEUE_FAILED') {
           await enqueue(claimed);
         } else if (pendingStates.includes(claimed.status)) {
-          await queue.enqueue(payloadFor(claimed), id);
+          const fenced = await versions.updateOne({
+            ...versionFilter(claimed), status: { $in: pendingStates },
+          }, { $max: { queueWriteUntil: schedule() } });
+
+          if (fenced.matchedCount) await queue.enqueue(payloadFor(claimed), id);
         }
       } catch {
         console.error('Document reconciliation will retry.');
@@ -464,7 +586,12 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
 
     for (const letter of letters) {
       try {
-        await queue.deadLetter(letter.payload, letter._id, letter.failure);
+        const fenced = await versions.updateOne({
+          _id: new ObjectId(letter.payload.versionId), documentId: new ObjectId(letter.payload.documentId),
+          status: { $nin: ['CANCELLED', 'SUPERSEDED'] }, purgeAfter: { $exists: false },
+        }, { $max: { queueWriteUntil: schedule() } });
+
+        if (fenced.matchedCount) await queue.deadLetter(letter.payload, letter._id, letter.failure);
 
         await deadLetters.deleteOne({ _id: letter._id });
       } catch {
@@ -473,7 +600,7 @@ export function createDocumentsService({ client, db, storage, queue, maxDocument
     }
   }
 
-  return { upload, list, detail, retry, verify, reconcile };
+  return { upload, replace, list, detail, retry, requestDeletion, verify, reconcile };
 }
 
-export type DocumentsService = Pick<ReturnType<typeof createDocumentsService>, 'upload' | 'list' | 'detail' | 'retry'>;
+export type DocumentsService = Pick<ReturnType<typeof createDocumentsService>, 'upload' | 'replace' | 'list' | 'detail' | 'retry' | 'requestDeletion'>;

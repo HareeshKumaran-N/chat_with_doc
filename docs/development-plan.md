@@ -38,9 +38,9 @@
 - Exit: cross-document and follow-up questions work with sources; unsupported question abstains.
 
 ## Phase 5 — lifecycle and security hardening
-- [ ] Explicit replacement, active version swap, old vector cleanup, clear failure behavior.
-- [ ] Deletion tombstone, writer coordination, cleanup B2/Mongo/Pinecone/Redis, history invalidation, retry and verification.
-- [ ] Test two tenants, forged IDs, prompt injection, stale version and concurrent delete/retry/chat; rate limits.
+- [x] Explicit replacement, active version swap, old vector cleanup, clear failure behavior.
+- [x] Deletion tombstone, writer coordination, cleanup B2/Mongo/Pinecone/Redis, history invalidation, retry and verification.
+- [x] Verify tenant isolation, token forgery rejection, document-instruction handling, stale sources, in-flight answer invalidation, writer leases, and rate-limit behavior.
 - Exit: no stale/deleted/foreign content returned in tested scenarios; cleanup verifiable.
 
 ## Phase 6 — UX polish

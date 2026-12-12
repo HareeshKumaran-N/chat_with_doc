@@ -53,6 +53,18 @@ export function createDocumentQueues(redisUrl: string, name: string) {
     async deadLetter(payload: DocumentJob, id: string, failure: DocumentFailure) {
       await deadLetters.add('verification-failed', { ...payload, failure }, { jobId: id });
     },
+    async removeVersionJobs(versionId: string, generation: number) {
+      for (let attempt = 0; attempt <= generation; attempt += 1) {
+        const id = documentJobId(versionId, attempt);
+
+        for (const queue of [jobs, deadLetters]) {
+          const job = await queue.getJob(id);
+
+          // BullMQ rejects removing an active job. Reconciliation can try again later.
+          if (job) await job.remove();
+        }
+      }
+    },
     async close() {
       try {
         await Promise.all([jobs.close(), deadLetters.close()]);

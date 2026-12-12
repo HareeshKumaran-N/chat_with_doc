@@ -1,4 +1,4 @@
-import { Pinecone } from '@pinecone-database/pinecone';
+import { Errors, Pinecone } from '@pinecone-database/pinecone';
 import { IngestionError, CapacityDelay } from './errors.ts';
 import { retryAt } from './limits.ts';
 import type { ProviderBudget } from './limits.ts';
@@ -43,6 +43,8 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
       let cause: unknown = error;
 
       while (cause instanceof Error) {
+        if (cause instanceof Errors.PineconeNotFoundError) throw cause;
+
         if (cause instanceof CapacityDelay) await budget.defer(cause.until);
 
         if (cause instanceof IngestionError) throw cause;
@@ -104,7 +106,24 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
 
       return response.matches;
     },
+    async removeVersion(namespace: string, host: string, versionId: string) {
+      const index = pinecone.index({ host, namespace }).documents;
+
+      const filter = { versionId: { $eq: versionId } };
+
+      try {
+        await call(0, () => index.delete({ filter }));
+
+        const remaining = await call(0, () => index.fetch({ filter }));
+
+        return Object.keys(remaining.documents).length === 0 && !remaining.pagination;
+      } catch (error) {
+        if (error instanceof Errors.PineconeNotFoundError) return true;
+
+        throw error;
+      }
+    },
   };
 }
 
-export type KnowledgeIndex = ReturnType<typeof createKnowledgeIndex>;
+export type KnowledgeIndex = Pick<ReturnType<typeof createKnowledgeIndex>, 'maxTokens' | 'describe' | 'upsert' | 'search'>;

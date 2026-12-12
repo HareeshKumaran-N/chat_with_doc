@@ -64,3 +64,13 @@ The developer chose npm to simplify setup for reviewers using Node.js. The three
 
 - Use the pinned LangChain OpenAI adapter for PDF extraction, question rewrites, and chat answers. Keep page validation, citation checks, retry budgets, and Pinecone retrieval in the application. The Phase 0 probe keeps the direct OpenAI SDK as an independent reference.
 - Send the native high-detail PDF block and preserve incomplete response status before LangChain parses JSON. The ingestion worker uses that status to split the batch. Provider tracing and verbose prompt logging are disabled for document traffic.
+
+## Phase 5 document replacement
+
+- A replacement reserves a new immutable version for the existing document and keeps its metadata. The request key identifies a retry, and a second in-progress replacement returns a conflict. The worker switches the active version and marks the old one superseded in one MongoDB transaction after Pinecone visibility checks. Superseded versions enter background cleanup.
+
+## Phase 5 document deletion
+
+- Tombstone first so search, source downloads, and chat history stop serving the affected version immediately. Per-version deadlines cover outstanding writes that may have reached the provider even when the client timed out. Cleanup reconciles cancelled and superseded versions and retries until external data is absent.
+- Citation persistence writes a revision to each supplied source in the same transaction. A simultaneous deletion or replacement modifies the document row and forces MongoDB to retry the citation check. Cleanup overwrites affected assistant answers. User-authored messages remain in the conversation.
+- B2 cleanup lists and removes exact object versions, including a stored upload whose response was lost. Pinecone cleanup uses the saved index host, the owner namespace, and the version filter. [Backblaze version listing](https://www.backblaze.com/apidocs/s3-list-object-versions) · [Pinecone Documents SDK](https://sdk.pinecone.io/typescript/classes/Documents.html)

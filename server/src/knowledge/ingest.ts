@@ -196,6 +196,11 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
         const batchKey = `${version._id}-b${batchNumber}`;
 
         if (finished > (version.upsertedBatches ?? 0)) {
+          // Deletion cancels the version and waits for any already-started write.
+          if (!(await versions.updateOne(filter, {
+            $max: { indexWriteUntil: new Date(Date.now() + 120_000) },
+          })).matchedCount) throw new Superseded();
+
           await index.upsert(version.userId, batch, batchKey);
 
           await checkpoint({ upsertedBatches: finished });
@@ -221,11 +226,11 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
       await client.withSession((session) => session.withTransaction(async () => {
         const now = new Date();
 
-        const activated = await documents.updateOne(pending, {
+        const previous = await documents.findOneAndUpdate(pending, {
           $set: { activeVersionId: version._id, updatedAt: now }, $unset: { pendingVersionId: '' },
-        }, { session });
+        }, { session, returnDocument: 'before' });
 
-        if (!activated.matchedCount) throw new Superseded();
+        if (!previous) throw new Superseded();
 
         const readied = await versions.updateOne(filter, {
           $set: { status: 'READY', updatedAt: now },
@@ -233,6 +238,12 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
         }, { session });
 
         if (!readied.matchedCount) throw new Superseded();
+
+        if (previous.activeVersionId) {
+          await versions.updateOne({
+            ...owner, _id: previous.activeVersionId, status: 'READY',
+          }, { $set: { status: 'SUPERSEDED', updatedAt: now, purgeAfter: now } }, { session });
+        }
       }));
     } catch (error) {
       if (error instanceof Superseded) return;

@@ -101,7 +101,13 @@ Live LangChain chat calls passed a follow-up rewrite, an answer with an exact su
 
 The Atlas integration rerun was blocked by connectivity. The standalone MongoDB probe also could not reach an eligible Atlas server.
 
+### Phase 5 lifecycle checks
+
+Both integration suites passed on a disposable loopback MongoDB replica set after the configured Atlas cluster was unreachable. The replacement tests checked that search continued using the prior version until the swap, then blocked its download and hid its old chat answer. The deletion tests checked owner access, one-time quota release, immediate exclusion, writer lease delays, cleanup retry, and stored assistant-answer redaction. Separate live B2, Pinecone, and Upstash smoke tests confirmed removal of the target synthetic versions and jobs while neighboring records remained accessible.
+
 ## AI mistake log
+
+- **Phase 5.** The first cleanup implementation cleared the Pinecone write deadline immediately after upsert returned. Code review caught that the records might still be invisible to a delete filter. The deadline now remains in place through the provider's visibility window, and the deletion regression verifies that a fresh writer deadline defers cleanup.
 
 - **10 December 2026.** While setting up the original pnpm workspace, Codex initially wrote root scripts that called `pnpm` directly. Installation via Corepack succeeded, but the root typecheck and probe commands failed on Windows because the pnpm shim was missing from PATH. Adding `corepack pnpm` to the scripts resolved that failure. The typecheck and local probe passed, and the live commands reached their configuration checks.
 - **11 December 2026.** Codex initially checked the legacy Records API's top-level embedding configuration and concluded that the index lacked automatic embeddings. The developer's screenshot showed the embedding on the `chunk_text` field in the Documents API schema. The probe now uses the Documents API, and the live regression retrieved all five expected results at rank 1.

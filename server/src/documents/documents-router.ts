@@ -1,5 +1,6 @@
-import { documentIdSchema, documentListQuerySchema, documentListSchema, knowledgeSearchQuerySchema } from '@virallens/shared/api';
+import { documentDeletionSchema, documentIdSchema, documentListQuerySchema, documentListSchema, knowledgeSearchQuerySchema } from '@virallens/shared/api';
 import { json, Router } from 'express';
+import type { RequestHandler } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
 import { ApiError } from '../http-errors.ts';
@@ -57,6 +58,12 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
     res.json(await service.detail(res.locals.userId, ids(req.params).id));
   });
 
+  router.delete('/:id', async (req, res) => {
+    const deletion = documentDeletionSchema.parse(await service.requestDeletion(res.locals.userId, ids(req.params).id));
+
+    res.status(deletion.lifecycle === 'DELETED' ? 200 : 202).json(deletion);
+  });
+
   router.post('/:id/versions/:versionId/retry', async (req, res) => {
     const { id, versionId } = ids(req.params);
 
@@ -65,7 +72,7 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
     res.status(202).json(await service.retry(res.locals.userId, id, versionId));
   });
 
-  router.post('/', async (req, res) => {
+  const upload: RequestHandler = async (req, res) => {
     const key = z.uuid().safeParse(req.get('Idempotency-Key'));
 
     const userId: string = res.locals.userId;
@@ -99,7 +106,13 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
 
       const input = await validateUpload(req.file, req.body, limits.maxPages);
 
-      res.status(202).json(await service.upload(userId, key.data, input));
+      const documentId = req.params.id;
+
+      const result = documentId === undefined
+        ? await service.upload(userId, key.data, input)
+        : await service.replace(userId, ids(req.params).id, key.data, input);
+
+      res.status(202).json(result);
     } finally {
       active -= 1;
 
@@ -108,7 +121,11 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
       if (count) activeUsers.set(userId, count);
       else activeUsers.delete(userId);
     }
-  });
+  };
+
+  router.post('/', upload);
+
+  router.post('/:id/versions', upload);
 
   return router;
 }

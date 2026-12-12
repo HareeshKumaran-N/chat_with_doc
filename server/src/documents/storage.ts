@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { Readable } from 'node:stream';
-import { GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, ListObjectVersionsCommand, PutObjectCommand, S3Client, S3ServiceException } from '@aws-sdk/client-s3';
 
 type StoredOriginal = { objectKey: string; sha256?: string; byteSize: number; objectVersionId?: string };
 
@@ -101,6 +101,24 @@ export function createOriginalStorage(config: { B2_ENDPOINT: string; B2_REGION: 
     },
     async verify(original: StoredOriginal): Promise<'verified' | 'missing' | 'mismatch'> {
       return (await this.read(original, false)).outcome;
+    },
+    async removeOriginal(objectKey: string) {
+      const list = () => client.send(new ListObjectVersionsCommand({ Bucket, Prefix: objectKey, MaxKeys: 5 }), deadline());
+
+      const found = await list();
+
+      for (const item of [...(found.Versions ?? []), ...(found.DeleteMarkers ?? [])]) {
+        if (item.Key !== objectKey || !item.VersionId) continue;
+
+        await client.send(new DeleteObjectCommand({ Bucket, Key: objectKey, VersionId: item.VersionId }), deadline()).catch((error) => {
+          if (!missing(error)) throw error;
+        });
+      }
+
+      const remaining = await list();
+
+      return !remaining.IsTruncated && ![...(remaining.Versions ?? []), ...(remaining.DeleteMarkers ?? [])]
+        .some((item) => item.Key === objectKey);
     },
     close() {
       client.destroy();
