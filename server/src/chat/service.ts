@@ -30,6 +30,16 @@ function messageSources(row: MessageRecord) {
   return [...new Map([...row.citations, ...(row.contextSources ?? [])].map((source) => [locationKey(source), source])).values()];
 }
 
+export function displayMessageContent(row: Pick<MessageRecord, 'role' | 'content' | 'citations'>) {
+  if (row.role !== 'assistant' || !row.citations.length) return row.content;
+
+  const markers = new Set(row.citations.map(({ number }) => `[${number}]`));
+
+  // Older answers appended citation numbers to the end of each claim paragraph.
+  return row.content.replace(/(?: \[\d+\])+(?=\n\n|$)/g, (suffix) =>
+    suffix.trim().split(' ').every((marker) => markers.has(marker)) ? '' : suffix);
+}
+
 function messageDto(row: MessageRecord, active: Set<string>) {
   if (row.invalidatedAt || messageSources(row).some((citation) => !active.has(locationKey(citation)))) {
     return chatMessageSchema.parse({
@@ -39,7 +49,7 @@ function messageDto(row: MessageRecord, active: Set<string>) {
   }
 
   return chatMessageSchema.parse({
-    id: row._id.toHexString(), role: row.role, content: row.content, status: row.status,
+    id: row._id.toHexString(), role: row.role, content: displayMessageContent(row), status: row.status,
     citations: row.citations.map(({ number, documentId, versionId, name, source, quote }) =>
       ({ number, documentId: documentId.toHexString(), versionId: versionId.toHexString(), name, source, quote })),
   });
@@ -76,8 +86,6 @@ export function groundedAnswer(result: ModelAnswer | null, supplied: ModelEviden
 
     if (!['fact', 'inference'].includes(claim.kind) || !claim.support.length || claim.support.length > 3) return abstention;
 
-    const numbers = new Set<number>();
-
     for (const support of claim.support) {
       const hit = hits.get(support.id);
 
@@ -96,10 +104,9 @@ export function groundedAnswer(result: ModelAnswer | null, supplied: ModelEviden
         });
       }
 
-      numbers.add(number);
     }
 
-    content.push(`${claim.kind === 'inference' ? 'Interpretation: ' : ''}${text} ${[...numbers].map((number) => `[${number}]`).join(' ')}`);
+    content.push(`${claim.kind === 'inference' ? 'Interpretation: ' : ''}${text}`);
   }
 
   if (!citations.length && !result.parts.some((part) => part.kind === 'clarification')) return abstention;

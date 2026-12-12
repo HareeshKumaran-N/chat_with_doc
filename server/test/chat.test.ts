@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { ObjectId } from 'mongodb';
-import { groundedAnswer } from '../src/chat/service.ts';
+import { displayMessageContent, groundedAnswer } from '../src/chat/service.ts';
 import type { ModelAnswer } from '../src/chat/model.ts';
 import { boundHistory, countTokens, prepareEvidence } from '../src/chat/context.ts';
 import { chatEnv } from '../src/config/env.ts';
@@ -27,7 +27,15 @@ test('assigns citation numbers from checked exact quotes and keeps page locators
 
   assert.equal(result.status, 'complete');
 
-  assert.equal(result.content, 'Sick leave is 14 days per year. [1]\n\nFull-time employees are eligible. [2]');
+  assert.equal(result.content, 'Sick leave is 14 days per year.\n\nFull-time employees are eligible.');
+
+  const legacy = { role: 'assistant' as const, content: 'First. [2] [1]\n\nPreserve [3] in prose. [1]', citations: result.citations };
+
+  assert.equal(displayMessageContent(legacy), 'First.\n\nPreserve [3] in prose.');
+
+  assert.equal(displayMessageContent({ ...legacy, role: 'user' }), legacy.content);
+
+  assert.equal(displayMessageContent({ ...legacy, content: 'Keep [7]' }), 'Keep [7]');
 
   assert.deepEqual(result.citations.map((citation) => citation.source), [source, source]);
 

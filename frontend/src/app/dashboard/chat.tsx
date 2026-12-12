@@ -3,7 +3,7 @@
 import { useAuth } from '@clerk/nextjs';
 import { MessageScroller } from '@shadcn/react/message-scroller';
 import type { chatMessageSchema, citationSchema, conversationSchema } from '@virallens/shared/api';
-import { ArrowDown, ArrowUp, Download, Plus, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Download, FileText, Plus, X } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { z } from 'zod';
@@ -294,15 +294,15 @@ function Chat({ getToken }: { getToken: () => Promise<string | null> }) {
         })}><Plus aria-hidden="true" className="mr-2 size-4" /> New chat</Button>
       </header>
       <div className="grid min-h-0 grid-rows-[auto_minmax(0,1fr)] xl:grid-cols-[11.5rem_minmax(0,1fr)] xl:grid-rows-1">
-        <nav aria-label="Conversations" className="flex max-w-full gap-1 overflow-x-auto border-b border-border bg-muted px-3 py-2.5 xl:block xl:min-w-0 xl:space-y-1 xl:overflow-y-auto xl:border-r xl:border-b-0 xl:px-3 xl:py-4">
+        <nav aria-label="Conversations" className="flex max-w-full items-center gap-2 overflow-x-auto border-b border-border bg-muted px-3 py-2.5 xl:flex-col xl:items-stretch xl:min-w-0 xl:overflow-y-auto xl:border-r xl:border-b-0 xl:py-4">
           <p className="px-2 py-2 text-xs font-semibold text-muted-foreground xl:mb-1">Conversations</p>
           {!conversations.length && <p className="hidden px-2 py-1 text-sm text-muted-foreground xl:block">No conversations yet.</p>}
           {conversations.map((chat) => (
-            <button key={chat.id} type="button" onClick={() => open(chat.id)} disabled={busy}
+            <Button key={chat.id} type="button" variant="outline" title={chat.title} onClick={() => open(chat.id)} disabled={busy}
               aria-current={chat.id === active ? 'true' : undefined}
-              className="block max-w-48 shrink-0 truncate rounded-lg px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted focus-visible:outline-primary aria-current:bg-accent aria-current:font-semibold aria-current:text-accent-foreground xl:w-full">
-              {chat.title}
-            </button>
+              className="max-w-48 shrink-0 justify-start rounded-lg px-3 text-left font-normal hover:border-primary hover:bg-accent hover:text-accent-foreground focus-visible:outline-offset-1 aria-current:border-primary aria-current:bg-accent aria-current:font-semibold aria-current:text-accent-foreground xl:w-full">
+              <span className="truncate">{chat.title}</span>
+            </Button>
           ))}
           {chatCursor && (
             <Button variant="outline" disabled={busy} onClick={() => void run(async () => {
@@ -346,8 +346,9 @@ function Chat({ getToken }: { getToken: () => Promise<string | null> }) {
                           {!!message.citations.length && (
                             <div className="mt-3 flex flex-wrap gap-2">
                               {sourcesByFile(message.citations).map((group) => (
-                                <Button key={group[0].versionId} className="h-auto max-w-full whitespace-normal py-1.5 text-xs" variant="outline" onClick={() => setSource(group)}>
-                                  {group[0].name}
+                                <Button key={group[0].versionId} className="h-auto max-w-full gap-2 whitespace-normal py-1.5 text-left text-xs" variant="outline" onClick={() => setSource(group)}>
+                                  <FileText aria-hidden="true" className="size-4 shrink-0" />
+                                  <span className="min-w-0 wrap-anywhere">{group[0].name}</span>
                                 </Button>
                               ))}
                             </div>
