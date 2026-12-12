@@ -8,8 +8,7 @@ import { retryAt } from '../src/knowledge/limits.ts';
 import { validatePdfPages } from '../src/knowledge/pdf.ts';
 import { chunkByteLimit, documentChunks, prepareText } from '../src/knowledge/text.ts';
 
-test('Markdown preserves headings, escaped table cells and original line evidence', () =>
-{
+test('Markdown preserves headings, escaped table cells and original line evidence', () => {
   const records = [...prepareText('# Costs\r\n\r\n| Item | Amount |\r\n| --- | ---: |\r\n| A\\|B | 1,240 |\r\n', true)];
 
   assert.deepEqual(records.map(({ source }) => source), [
@@ -32,8 +31,7 @@ test('Markdown preserves headings, escaped table cells and original line evidenc
   assert.equal(chunks[1].lineEnd, 5);
 });
 
-test('Chunking preserves original Unicode code points in bounded pieces', () =>
-{
+test('Chunking preserves original Unicode code points in bounded pieces', () => {
   const text = '𐍈🛰'.repeat(1000);
 
   const segments = [...prepareText(text, false)];
@@ -52,8 +50,7 @@ test('Chunking preserves original Unicode code points in bounded pieces', () =>
   assert.equal(new Set(chunks.map((chunk) => chunk._id)).size, chunks.length);
 });
 
-test('PDF validates the relative page sequence and maps it to original pages', () =>
-{
+test('PDF validates the relative page sequence and maps it to original pages', () => {
   const pages = [
     { pageNumber: 1, unreadable: false, blocks: [] },
     { pageNumber: 2, unreadable: false, blocks: [{ type: 'table', headers: ['Region', 'Value'], rows: [['North', '14']] }] },
@@ -72,8 +69,7 @@ test('PDF validates the relative page sequence and maps it to original pages', (
   }] }, 0, 1), /EXTRACTION_FAILED/);
 });
 
-test('Retry-After supports seconds, HTTP dates and an absent header', () =>
-{
+test('Retry-After supports seconds, HTTP dates and an absent header', () => {
   assert.equal(retryAt('3', 1_000), 4_000);
 
   assert.equal(retryAt('Thu, 01 Jan 1970 00:00:04 GMT', 1_000), 4_000);
@@ -81,8 +77,7 @@ test('Retry-After supports seconds, HTTP dates and an absent header', () =>
   assert.equal(retryAt(null, 1_000), 16_000);
 });
 
-test('Pinecone SDK preserves provider capacity and exhausted quota through its error wrapper', async (t) =>
-{
+test('Pinecone SDK preserves provider capacity and exhausted quota through its error wrapper', async (t) => {
   let mode: 'capacity' | 'minute' | 'quota' = 'capacity';
 
   let deferred = 0;
@@ -97,10 +92,8 @@ test('Pinecone SDK preserves provider capacity and exhausted quota through its e
 
   const index = createKnowledgeIndex('test-key', 'test-index', {
     maxTokens: 8_000,
-    async reserve()
-    {},
-    async defer(until)
-    {
+    async reserve() {},
+    async defer(until) {
       deferred = until;
 
       throw new CapacityDelay(until);

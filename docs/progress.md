@@ -46,3 +46,24 @@ Phase 2 passed its exit criterion and is ready for developer review. Phase 3 sta
 - A live browser uploaded all three formats through the normal flow. All reached **Ready** and the API returned the expected PDF evidence and text line references. An isolated Atlas test verified checkpoint recovery, delayed capacity, visibility gating and tenant isolation.
 
 Phase 3 passed its exit criterion and is ready for developer review. [Evaluation results](evaluation.md)
+
+## Phase 4 · Grounded chat
+
+- Added owner-scoped conversations, paginated message history, and follow-up query rewriting. A retried turn with the same request UUID returns the saved exchange.
+- The dashboard displays cited answers or an abstention. Citation buttons show a supporting quote and its page or line range, with an authenticated download of the stored original.
+- The isolated Atlas test verified duplicate turn handling, private source and history access, and suppression of an answer when a source became unavailable during generation. It also checked that earlier history no longer exposes the invalidated answer.
+- The signed-in browser verified cross-document answers, a contextual follow-up, abstention, saved history, and PDF downloads from a citation.
+
+Phase 4 passed its exit criterion and is ready for developer review. [Evaluation results](evaluation.md)
+
+### Server readability pass
+
+- Renamed the HTTP entry point to `server.ts` and moved environment validation and Express assembly to `config/` and `http/`.
+- Extracted Clerk session verification and HTTP error handling into middleware. Named the feature routers and clarified the chat helpers for pagination, ownership, and retries.
+- Added a server lint rule for consistent line breaks between call arguments and documented how the local environment files are used.
+- Type checking and all 18 tests passed. The startup smoke reached `/health`, confirmed that unauthenticated chat returned 401, and observed the document worker become ready.
+
+### LangChain integration
+
+- PDF extraction, follow-up rewriting, and chat answers now use LangChain's OpenAI adapter. The existing provider, checkpoint format, and citation validation are preserved.
+- Verified all five live synthetic PDF evidence cases and the live chat rewrite, cited answer, and abstention checks. The direct SDK still runs the Phase 0 comparison probe. [Evaluation results](evaluation.md)

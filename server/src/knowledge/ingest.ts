@@ -9,18 +9,15 @@ import type { PdfExtractor } from './pdf.ts';
 import { documentChunks, prepareText } from './text.ts';
 import type { IndexChunk, PreparedSegment } from './text.ts';
 
-function* indexBatches(records: ExtractionRecord[])
-{
+function* indexBatches(records: ExtractionRecord[]) {
   let batch: IndexChunk[] = [];
 
   let bytes = 0;
 
-  for (const chunk of documentChunks(records))
-  {
+  for (const chunk of documentChunks(records)) {
     const size = Buffer.byteLength(chunk.chunk_text);
 
-    if (bytes + size > 8_000 || batch.length === 32)
-    {
+    if (bytes + size > 8_000 || batch.length === 32) {
       yield batch;
 
       batch = [];
@@ -36,8 +33,7 @@ function* indexBatches(records: ExtractionRecord[])
   if (batch.length) yield batch;
 }
 
-function precedingContext(records: ExtractionRecord[])
-{
+function precedingContext(records: ExtractionRecord[]) {
   const heading = records.findLast((record) => record.blocks.some((block) => block.type === 'heading'))
     ?.blocks.findLast((block) => block.type === 'heading');
 
@@ -49,22 +45,19 @@ function precedingContext(records: ExtractionRecord[])
   };
 }
 
-class Superseded extends Error
-{}
+class Superseded extends Error {}
 
 export function createIngestion({ client, db, readOriginal, pdf, index }: {
   client: MongoClient; db: Db; readOriginal: ReturnType<typeof createOriginalStorage>['read'];
   pdf: PdfExtractor; index: KnowledgeIndex;
-})
-{
+}) {
   const versions = db.collection<VersionRecord>('document_versions');
 
   const extractions = db.collection<ExtractionRecord>('extractions');
 
   const documents = db.collection<DocumentRecord>('documents');
 
-  return async function ingest(version: VersionRecord)
-  {
+  return async function ingest(version: VersionRecord) {
     const owner = { documentId: version.documentId, userId: version.userId };
 
     const filter = { ...owner, _id: version._id, generation: version.generation, status: 'PROCESSING' as const, processingToken: version.processingToken };
@@ -75,48 +68,41 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
 
     const key = { ...owner, versionId: version._id };
 
-    async function checkpoint(set: Partial<VersionRecord>, records: ExtractionRecord[] = [])
-    {
+    async function checkpoint(set: Partial<VersionRecord>, records: ExtractionRecord[] = []) {
       const now = new Date();
 
       const change = { $set: { ...set, updatedAt: now }, $unset: { throttledSince: '' as const } };
 
-      if (!records.length)
-      {
+      if (!records.length) {
         if (!(await versions.updateOne(filter, change)).matchedCount) throw new Superseded();
 
         return;
       }
 
-      await client.withSession((session) => session.withTransaction(async () =>
-      {
+      await client.withSession((session) => session.withTransaction(async () => {
         if (!(await versions.updateOne(filter, change, { session })).matchedCount) throw new Superseded();
 
         await extractions.insertMany(records, { session });
       }));
     }
 
-    try
-    {
+    try {
       if (version.extractionConfigVersion && version.extractionConfigVersion !== configVersion) throw new IngestionError('EXTRACTION_FAILED');
 
       const saved = await extractions.find(key).sort({ segmentIndex: 1 }).toArray();
 
-      if (saved.some((record, i) => record.segmentIndex !== i || record.configVersion !== configVersion || !record.complete))
-      {
+      if (saved.some((record, i) => record.segmentIndex !== i || record.configVersion !== configVersion || !record.complete)) {
         throw new IngestionError('EXTRACTION_FAILED');
       }
 
-      async function save(segments: PreparedSegment[])
-      {
+      async function save(segments: PreparedSegment[]) {
         const now = new Date();
 
         const records = segments.map((segment): ExtractionRecord => ({
           ...key, ...segment, _id: new ObjectId(), configVersion, complete: true, warnings: [], createdAt: now, updatedAt: now,
         }));
 
-        if (saved.length + records.length > 10_000 || records.some((record) => BSON.calculateObjectSize(record) > 2_000_000))
-        {
+        if (saved.length + records.length > 10_000 || records.some((record) => BSON.calculateObjectSize(record) > 2_000_000)) {
           throw new IngestionError('INDEX_TOO_LARGE');
         }
 
@@ -125,47 +111,37 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
         saved.push(...records);
       }
 
-      if (!version.extractionDone)
-      {
+      if (!version.extractionDone) {
         let original: Awaited<ReturnType<typeof readOriginal>>;
 
-        try
-        {
+        try {
           original = await readOriginal(version, true);
-        }
-        catch
-        {
+        } catch {
           throw new IngestionError('VERIFY_UNAVAILABLE', true);
         }
 
-        if (original.outcome !== 'verified' || !original.bytes)
-        {
+        if (original.outcome !== 'verified' || !original.bytes) {
           throw new IngestionError(original.outcome === 'missing' ? 'ORIGINAL_MISSING' : 'INTEGRITY_MISMATCH');
         }
 
         // Preserve the wait start across reservations until a durable batch makes progress.
         if (!(await versions.updateOne(filter, { $set: { stage: 'extracting' } })).matchedCount) throw new Superseded();
 
-        if (version.mimeType === 'application/pdf')
-        {
+        if (version.mimeType === 'application/pdf') {
           const document = await loadOriginalPdf(original.bytes);
 
           const pageCount = document.getPageCount();
 
           let count = pdf.batchSize;
 
-          while (saved.length < pageCount)
-          {
+          while (saved.length < pageCount) {
             const offset = saved.length;
 
             count = Math.min(count, pageCount - offset);
 
-            try
-            {
+            try {
               await save(await pdf.extract(await pdfBatch(document, offset, count), offset, count, precedingContext(saved)));
-            }
-            catch (error)
-            {
+            } catch (error) {
               if (!(error instanceof SplitPdfBatch)) throw error;
 
               if (count === 1) throw new IngestionError('INDEX_TOO_LARGE');
@@ -173,15 +149,12 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
               count = Math.floor(count / 2);
             }
           }
-        }
-        else
-        {
+        } else {
           const segments: PreparedSegment[] = [];
 
           const segmentLimit = saved.length;
 
-          for (const segment of prepareText(original.bytes.toString('utf8'), version.mimeType === 'text/markdown'))
-          {
+          for (const segment of prepareText(original.bytes.toString('utf8'), version.mimeType === 'text/markdown')) {
             if (segment.segmentIndex < segmentLimit) continue;
 
             segments.push(segment);
@@ -199,8 +172,7 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
 
       let count = 0;
 
-      for (const batch of indexBatches(saved))
-      {
+      for (const batch of indexBatches(saved)) {
         count += batch.length;
 
         if (count > 10_000) throw new IngestionError('INDEX_TOO_LARGE');
@@ -216,16 +188,14 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
 
       if (!version.indexTarget) await checkpoint({ indexTarget: host });
 
-      for (const [batchNumber, batch] of batches.entries())
-      {
+      for (const [batchNumber, batch] of batches.entries()) {
         const finished = batchNumber + 1;
 
         if (finished <= (version.indexedBatches ?? 0)) continue;
 
         const batchKey = `${version._id}-b${batchNumber}`;
 
-        if (finished > (version.upsertedBatches ?? 0))
-        {
+        if (finished > (version.upsertedBatches ?? 0)) {
           await index.upsert(version.userId, batch, batchKey);
 
           await checkpoint({ upsertedBatches: finished });
@@ -235,8 +205,7 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
 
         let visible = false;
 
-        for (let attempt = 0; attempt < 3 && !visible; attempt += 1)
-        {
+        for (let attempt = 0; attempt < 3 && !visible; attempt += 1) {
           if (attempt) await new Promise((resolve) => setTimeout(resolve, 750));
 
           const ids = new Set((await index.search(version.userId, batch[0].chunk_text.slice(0, 200), batchFilter, batch.length)).map((hit) => hit._id));
@@ -249,8 +218,7 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
         await checkpoint({ indexedBatches: finished });
       }
 
-      await client.withSession((session) => session.withTransaction(async () =>
-      {
+      await client.withSession((session) => session.withTransaction(async () => {
         const now = new Date();
 
         const activated = await documents.updateOne(pending, {
@@ -266,9 +234,7 @@ export function createIngestion({ client, db, readOriginal, pdf, index }: {
 
         if (!readied.matchedCount) throw new Superseded();
       }));
-    }
-    catch (error)
-    {
+    } catch (error) {
       if (error instanceof Superseded) return;
 
       throw error;

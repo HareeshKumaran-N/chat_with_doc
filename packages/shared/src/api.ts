@@ -6,7 +6,7 @@ export const apiErrorSchema = z.strictObject({
   code: z.enum([
     'UNAUTHENTICATED', 'NOT_FOUND', 'INTERNAL_ERROR', 'INVALID_REQUEST', 'UPLOAD_TOO_LARGE',
     'UNSUPPORTED_MEDIA', 'INVALID_DOCUMENT', 'DOCUMENT_LIMIT', 'CONFLICT', 'UPLOAD_IN_PROGRESS',
-    'UPLOAD_BUSY', 'STORAGE_UNAVAILABLE', 'SEARCH_BUSY', 'SEARCH_UNAVAILABLE',
+    'UPLOAD_BUSY', 'STORAGE_UNAVAILABLE', 'SEARCH_BUSY', 'SEARCH_UNAVAILABLE', 'CHAT_BUSY', 'CHAT_UNAVAILABLE',
   ]),
   message: z.string(),
   requestId: z.uuid(),
@@ -77,3 +77,27 @@ export const documentListQuerySchema = z.strictObject({
   cursor: documentIdSchema.optional(),
   limit: z.coerce.number().int().min(1).max(50).default(20),
 });
+
+export const conversationSchema = z.strictObject({
+  id: documentIdSchema, title: z.string(), updatedAt: z.iso.datetime(),
+});
+export const conversationListSchema = z.strictObject({
+  conversations: z.array(conversationSchema), nextCursor: documentIdSchema.nullable(),
+});
+export const citationSchema = z.strictObject({
+  number: z.number().int().positive(), documentId: documentIdSchema, versionId: documentIdSchema,
+  name: z.string(), source: documentSourceSchema, quote: z.string().min(1),
+});
+export const chatMessageSchema = z.strictObject({
+  id: documentIdSchema, role: z.enum(['user', 'assistant']), content: z.string(),
+  status: z.enum(['complete', 'abstained', 'invalidated']), citations: z.array(citationSchema),
+});
+export const chatHistorySchema = z.strictObject({
+  messages: z.array(chatMessageSchema), nextCursor: documentIdSchema.nullable(),
+});
+export const chatQuestionSchema = z.string().trim().min(1).max(400).refine((value) =>
+  value.isWellFormed() &&
+  Array.from(value).every((character) => character >= ' ' || character === '\n' || character === '\r' || character === '\t'));
+
+export const chatTurnSchema = z.strictObject({ question: chatQuestionSchema, requestId: z.uuid() });
+export const chatTurnResultSchema = z.strictObject({ user: chatMessageSchema, assistant: chatMessageSchema });

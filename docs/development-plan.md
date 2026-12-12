@@ -33,8 +33,8 @@
 - Exit: unseen uploaded document searchable automatically, failure resumes without duplicate vectors.
 
 ## Phase 4 — chat vertical slice
-- [ ] Chat sessions/history, contextual rewrite, scoped active-version search, parent evidence, grounded answer, abstention, validated citations.
-- [ ] Minimal chat UI with clickable authorized sources, loading/error states.
+- [x] Chat sessions and history, contextual rewrite, scoped active-version search, parent evidence, answer generation, abstention, and citation validation.
+- [x] Dashboard chat with clickable evidence, authorized original downloads, and loading and error states.
 - Exit: cross-document and follow-up questions work with sources; unsupported question abstains.
 
 ## Phase 5 — lifecycle and security hardening

@@ -1,6 +1,6 @@
 # ViralLens
 
-ViralLens is a take-home assessment for a private document collection with source-grounded chat. Phase 3 adds evidence extraction, indexing, and authenticated search.
+ViralLens is a take-home assessment for a private document collection with source-grounded chat. Upload a document, wait for it to become **Ready**, and ask questions across your indexed files.
 
 | Path | Purpose |
 | --- | --- |
@@ -15,6 +15,8 @@ The monorepo uses one Git repository and npm workspaces. OpenAI handles extracti
 
 Use Node.js 24 and npm 11. If PowerShell blocks the npm script shim, use `npm.cmd` for the commands below.
 
+Each application keeps its local configuration in a Git-ignored environment file. Its tracked `.env.example` lists the variables to set and provides safe defaults or placeholders.
+
 1. Run `npm ci` from the repository root.
 2. Copy the frontend and server env templates into `frontend/.env.local` and `server/.env` if those files do not already exist. Use keys from the same Clerk development instance in both files. Keep the frontend at `http://localhost:3000`, the API at `http://localhost:3001`, and the server's `APP_ORIGIN` aligned with the frontend origin.
 3. Run `npm run db:indexes` to prepare the application collections in Atlas. The default database is `virallens`. This command can be rerun.
@@ -25,7 +27,7 @@ The worker requires the configured OpenAI extraction model and a Pinecone Docume
 
 Set `UPLOAD_MAX_BYTES`, `UPLOAD_MAX_PDF_PAGES`, and `UPLOAD_MAX_DOCUMENTS` in the server environment to override the defaults of 10 MiB, 100 PDF pages, and 50 documents per user.
 
-Use the authenticated `POST /api/documents/search` endpoint with a JSON body containing `q` to retrieve excerpts with original PDF pages or text line ranges. See the [API contracts](docs/api-contracts.md) and [RAG pipeline](docs/rag-pipeline.md) for processing limits and rate-limit behavior. Chat is planned for Phase 4.
+Choose **New chat** in the dashboard to ask a question or a follow-up. A citation shows the supporting quote and original page or line range, with an authenticated download of the original. Set `OPENAI_CHAT_MODEL` in `server/.env` using the model in the template. The chat and extraction calls share the configured OpenAI rate budgets. See the [API contracts](docs/api-contracts.md) and [RAG pipeline](docs/rag-pipeline.md) for details.
 
 Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` to verify the workspace. The optional `test:documents:atlas` and `test:knowledge:atlas` npm scripts in `@virallens/server` create and remove isolated test databases on the configured Atlas instance.
 

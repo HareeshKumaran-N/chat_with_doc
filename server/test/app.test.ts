@@ -4,7 +4,7 @@ import { after, before, test } from 'node:test';
 import type { Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { apiErrorSchema, documentListSchema, documentSummarySchema } from '@virallens/shared/api';
-import { createApp } from '../src/app.ts';
+import { createApp } from '../src/http/app.ts';
 import type { DocumentsService } from '../src/documents/service.ts';
 import { ApiError } from '../src/http-errors.ts';
 
@@ -30,8 +30,7 @@ const fixtureDocument = { documentId, versionId, name: 'Monthly notes', original
 const fixtureOwner = 'user_Phase1Owner';
 
 const documentsService: DocumentsService = {
-  async upload(userId, key, input)
-  {
+  async upload(userId, key, input) {
     assert.equal(userId, fixtureOwner);
 
     assert.match(key, /^[a-f0-9-]+$/);
@@ -41,20 +40,16 @@ const documentsService: DocumentsService = {
 
     return fixtureDocument;
   },
-  async list(userId)
-  {
+  async list(userId) {
     return { documents: userId === fixtureOwner ? [fixtureDocument] : [], nextCursor: null };
   },
-  async detail(userId, id)
-  {
+  async detail(userId, id) {
     if (userId !== fixtureOwner || id !== documentId) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
 
     return fixtureDocument;
   },
-  async retry(userId, id, requestedVersion)
-  {
-    if (userId !== fixtureOwner || id !== documentId || requestedVersion !== versionId)
-    {
+  async retry(userId, id, requestedVersion) {
+    if (userId !== fixtureOwner || id !== documentId || requestedVersion !== versionId) {
       throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
     }
 
@@ -62,8 +57,7 @@ const documentsService: DocumentsService = {
   },
 };
 
-before(async () =>
-{
+before(async () => {
   const app = createApp({
     appOrigin,
     clerk: {
@@ -73,8 +67,7 @@ before(async () =>
     },
     documents: {
       service: documentsService, maxBytes: 8, maxPages: 2,
-      async search(userId, query)
-      {
+      async search(userId, query) {
         assert.equal(userId, fixtureOwner);
 
         assert.equal(query, 'synthetic query');
@@ -84,24 +77,20 @@ before(async () =>
     },
   });
 
-  listener = await new Promise<Server>((resolve) =>
-  {
+  listener = await new Promise<Server>((resolve) => {
     const server = app.listen(0, '127.0.0.1', () => resolve(server));
   });
 
   address = `http://127.0.0.1:${(listener.address() as AddressInfo).port}`;
 });
 
-after(async () =>
-{
-  if (listener) await new Promise<void>((resolve, reject) =>
-  {
+after(async () => {
+  if (listener) await new Promise<void>((resolve, reject) => {
     listener.close((error) => error ? reject(error) : resolve());
   });
 });
 
-function token(authorizedParty = appOrigin, key = privateKey, subject = fixtureOwner)
-{
+function token(authorizedParty = appOrigin, key = privateKey, subject = fixtureOwner) {
   const now = Math.floor(Date.now() / 1000);
 
   const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString('base64url');
@@ -116,8 +105,7 @@ function token(authorizedParty = appOrigin, key = privateKey, subject = fixtureO
   return `${content}.${sign('RSA-SHA256', Buffer.from(content), key).toString('base64url')}`;
 }
 
-test('health is public and exposes no service configuration', async () =>
-{
+test('health is public and exposes no service configuration', async () => {
   const response = await fetch(`${address}/health`);
 
   assert.equal(response.status, 200);
@@ -125,10 +113,8 @@ test('health is public and exposes no service configuration', async () =>
   assert.deepEqual(await response.json(), { status: 'ok' });
 });
 
-test('missing and malformed tokens return a safe correlated 401', async () =>
-{
-  for (const headers of [new Headers(), new Headers({ Authorization: 'Bearer invalid' })])
-  {
+test('missing and malformed tokens return a safe correlated 401', async () => {
+  for (const headers of [new Headers(), new Headers({ Authorization: 'Bearer invalid' })]) {
     const response = await fetch(`${address}/api/session?userId=user_Attacker`, { headers });
 
     assert.equal(response.status, 401);
@@ -141,8 +127,7 @@ test('missing and malformed tokens return a safe correlated 401', async () =>
   }
 });
 
-test('session identity comes from the verified subject even when the caller supplies another ID', async () =>
-{
+test('session identity comes from the verified subject even when the caller supplies another ID', async () => {
   const response = await fetch(`${address}/api/session?userId=user_Attacker`, {
     headers: { Authorization: `Bearer ${token()}`, Origin: appOrigin, 'X-User-Id': 'user_Attacker' },
   });
@@ -154,10 +139,8 @@ test('session identity comes from the verified subject even when the caller supp
   assert.equal(response.headers.get('Cache-Control'), 'no-store');
 });
 
-test('wrong signatures and unauthorized token origins are rejected', async () =>
-{
-  for (const credential of [token(appOrigin, otherKey), token('https://untrusted.example')])
-  {
+test('wrong signatures and unauthorized token origins are rejected', async () => {
+  for (const credential of [token(appOrigin, otherKey), token('https://untrusted.example')]) {
     const response = await fetch(`${address}/api/session`, {
       headers: { Authorization: `Bearer ${credential}` },
     });
@@ -166,10 +149,8 @@ test('wrong signatures and unauthorized token origins are rejected', async () =>
   }
 });
 
-test('CORS preflight permits the configured frontend origin only', async () =>
-{
-  for (const origin of [appOrigin, 'https://untrusted.example'])
-  {
+test('CORS preflight permits the configured frontend origin only', async () => {
+  for (const origin of [appOrigin, 'https://untrusted.example']) {
     const response = await fetch(`${address}/api/session`, {
       method: 'OPTIONS',
       headers: { Origin: origin, 'Access-Control-Request-Method': 'GET', 'Access-Control-Request-Headers': 'authorization' },
@@ -179,8 +160,7 @@ test('CORS preflight permits the configured frontend origin only', async () =>
   }
 });
 
-function multipart(size: number)
-{
+function multipart(size: number) {
   const body = new FormData();
 
   body.set('file', new File(['x'.repeat(size)], 'notes.txt'));
@@ -194,8 +174,7 @@ function multipart(size: number)
   return body;
 }
 
-test('authorizes before parsing and accepts a multipart upload at the exact limit', async () =>
-{
+test('authorizes before parsing and accepts a multipart upload at the exact limit', async () => {
   const path = `${address}/api/documents`;
 
   const missing = await fetch(path, { method: 'POST', body: 'not a multipart body' });
@@ -217,8 +196,7 @@ test('authorizes before parsing and accepts a multipart upload at the exact limi
   assert.equal(apiErrorSchema.parse(await tooLarge.json()).code, 'UPLOAD_TOO_LARGE');
 });
 
-test('scopes listing, detail, and retry to the verified owner', async () =>
-{
+test('scopes listing, detail, and retry to the verified owner', async () => {
   const owner = { Authorization: `Bearer ${token()}` };
 
   const outsider = { Authorization: `Bearer ${token(appOrigin, privateKey, 'user_OtherFixture')}` };
@@ -236,8 +214,7 @@ test('scopes listing, detail, and retry to the verified owner', async () =>
   assert.equal((await fetch(`${path}/${documentId}/versions/${versionId}/retry`, { method: 'POST', headers: owner })).status, 202);
 });
 
-test('requires a verified session and a strict JSON search query', async () =>
-{
+test('requires a verified session and a strict JSON search query', async () => {
   const path = `${address}/api/documents/search`;
 
   const headers = { Authorization: `Bearer ${token()}`, 'Content-Type': 'application/json', 'X-User-Id': 'user_Attacker' };

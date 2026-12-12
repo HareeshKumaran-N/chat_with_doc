@@ -12,18 +12,15 @@ const indexedHit = z.object({
   blockId: z.string(), chunk_text: z.string().trim().min(1).max(1600),
 });
 
-export function createKnowledgeSearch(db: Db, index: KnowledgeIndex, reserveSearch: (userId: string) => Promise<void>)
-{
+export function createKnowledgeSearch(db: Db, index: KnowledgeIndex, reserveSearch: (userId: string) => Promise<void>) {
   const documents = db.collection<DocumentRecord>('documents');
 
   const versions = db.collection<VersionRecord>('document_versions');
 
   const extractions = db.collection<ExtractionRecord>('extractions');
 
-  return async (userId: string, query: string) =>
-  {
-    try
-    {
+  async function retrieve(userId: string, query: string) {
+    try {
       await reserveSearch(userId);
 
       const scope = { userId, lifecycle: 'ACTIVE' as const };
@@ -44,8 +41,7 @@ export function createKnowledgeSearch(db: Db, index: KnowledgeIndex, reserveSear
 
       const results = await index.search(userId, query, { versionId: { $in: [...available.keys()] } }, 8);
 
-      const hits = results.flatMap((result) =>
-      {
+      const hits = results.flatMap((result) => {
         const parsed = indexedHit.safeParse(result);
 
         return parsed.success && available.has(parsed.data.versionId) ? [parsed.data] : [];
@@ -59,33 +55,43 @@ export function createKnowledgeSearch(db: Db, index: KnowledgeIndex, reserveSear
 
       const byDocument = new Map(active.map((document) => [document._id.toHexString(), document]));
 
-      return knowledgeSearchSchema.parse({ matches: hits.flatMap((hit) =>
-      {
+      return { matches: hits.flatMap((hit) => {
         const record = byExtraction.get(hit.extractionId);
 
         const documentId = available.get(hit.versionId)!;
 
         const document = byDocument.get(documentId);
 
-        if (!record || !document?.activeVersionId?.equals(hit.versionId) ||
+        const block = record?.blocks.find((item) => item.blockId === hit.blockId);
+
+        if (!record || !block || !document?.activeVersionId?.equals(hit.versionId) ||
           !record.documentId.equals(documentId) || !record.versionId.equals(hit.versionId) ||
-          !record.blocks.some((block) => block.blockId === hit.blockId) ||
           !hit._id.startsWith(`${hit.versionId}-${record.segmentIndex}-${hit.blockId}-`)) return [];
 
-        return [{ documentId, versionId: hit.versionId, name: document.name, source: record.source, excerpt: hit.chunk_text }];
-      }) });
-    }
-    catch (error)
-    {
-      if (error instanceof CapacityDelay)
-      {
-        throw new ApiError(429, 'SEARCH_BUSY', 'Search is temporarily limited. Try again shortly.',
-          Math.max(1, Math.ceil((error.until - Date.now()) / 1000)));
+        return [{
+          documentId, versionId: hit.versionId, name: document.name, source: record.source, excerpt: hit.chunk_text,
+          extractionId: hit.extractionId, blockId: hit.blockId,
+          text: block.type !== 'table' && block.text.length <= 1600 ? block.text.trim() : hit.chunk_text,
+        }];
+      }) };
+    } catch (error) {
+      if (error instanceof CapacityDelay) {
+        throw new ApiError(429, 'SEARCH_BUSY', 'Search is temporarily limited. Try again shortly.', Math.max(1, Math.ceil((error.until - Date.now()) / 1000)));
       }
 
       throw new ApiError(503, 'SEARCH_UNAVAILABLE', 'Search is temporarily unavailable.');
     }
+  }
+
+  const search: KnowledgeSearch = async (userId, query) => {
+    const { matches } = await retrieve(userId, query);
+
+    return knowledgeSearchSchema.parse({ matches: matches.map(({ documentId, versionId, name, source, excerpt }) =>
+      ({ documentId, versionId, name, source, excerpt })) });
   };
+
+  return { search, retrieve };
 }
 
-export type KnowledgeSearch = ReturnType<typeof createKnowledgeSearch>;
+export type KnowledgeSearch = (userId: string, query: string) => Promise<ReturnType<typeof knowledgeSearchSchema.parse>>;
+export type KnowledgeRetrieval = ReturnType<typeof createKnowledgeSearch>['retrieve'];

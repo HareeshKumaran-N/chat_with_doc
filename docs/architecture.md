@@ -1,11 +1,11 @@
 # Architecture
 ## Agreed stack
-Next.js App Router, TypeScript, Tailwind CSS and shadcn/ui for the frontend. Express and independently running BullMQ workers use TypeScript in the server package. Providers are MongoDB Atlas, Clerk, Backblaze B2 private object storage, Upstash Redis, Pinecone integrated inference and the OpenAI API. LangChain.js is planned for prompt and model orchestration, with native SDKs for OpenAI PDF extraction and Pinecone integrated indexing and search. Use Zod for validation. Use a TLS Redis connection with Upstash and verify compatibility and command quota. Vitest and Supertest are proposed for application tests.
+Next.js App Router, TypeScript, Tailwind CSS and shadcn/ui for the frontend. Express and independently running BullMQ workers use TypeScript in the server package. Providers are MongoDB Atlas, Clerk, Backblaze B2 private object storage, Upstash Redis, Pinecone integrated inference and the OpenAI API. LangChain.js calls OpenAI for PDF extraction, chat query rewrites, and answers. The native Pinecone SDK handles integrated indexing and search. Zod validates model output and API contracts.
 
 ## Repository layout
 
 - `frontend/` contains the web package and its own `.env.local`.
-- `server/` contains Express at `src/api.ts` and the BullMQ worker at `src/workers/index.ts`. The separate processes use the server-only `.env`. Phase 0 probes live under `server/phase0/`.
+- `server/` contains the HTTP process entry point at `src/server.ts`, the Express factory at `src/http/app.ts`, configuration at `src/config/env.ts` and the BullMQ worker at `src/workers/index.ts`. The separate processes use the server-only `.env`. Phase 0 probes live under `server/phase0/`.
 - `packages/shared/` holds shared types and validation schemas as needed.
 - `docs/` holds architecture and development documentation.
 

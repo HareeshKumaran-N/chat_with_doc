@@ -4,14 +4,12 @@ import type { z } from 'zod';
 
 type ApiErrorCode = z.infer<typeof apiErrorSchema>['code'];
 
-export class ApiError extends Error
-{
+export class ApiError extends Error {
   readonly status: number;
   readonly code: ApiErrorCode;
   readonly retryAfterSeconds?: number;
 
-  constructor(status: number, code: ApiErrorCode, message: string, retryAfterSeconds?: number)
-  {
+  constructor(status: number, code: ApiErrorCode, message: string, retryAfterSeconds?: number) {
     super(message);
 
     this.status = status;
@@ -22,7 +20,6 @@ export class ApiError extends Error
   }
 }
 
-export function sendError(res: Response, status: number, code: ApiErrorCode, message: string)
-{
+export function sendError(res: Response, status: number, code: ApiErrorCode, message: string) {
   res.status(status).json({ code, message, requestId: res.getHeader('X-Request-Id') });
 }

@@ -34,12 +34,10 @@ const stageText = { verifying: 'Verifying file', extracting: 'Extracting evidenc
 
 const inputStyle = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 
-function mergeDocuments(previous: DocumentSummary[], updates: DocumentSummary[])
-{
+function mergeDocuments(previous: DocumentSummary[], updates: DocumentSummary[]) {
   const rows = new Map(previous.map((document) => [document.documentId, document]));
 
-  for (const document of updates)
-  {
+  for (const document of updates) {
     const current = rows.get(document.documentId);
 
     if (!current || document.updatedAt >= current.updatedAt) rows.set(document.documentId, document);
@@ -48,13 +46,11 @@ function mergeDocuments(previous: DocumentSummary[], updates: DocumentSummary[])
   return [...rows.values()].sort((a, b) => b.documentId.localeCompare(a.documentId));
 }
 
-function errorMessage(error: unknown, fallback: string)
-{
+function errorMessage(error: unknown, fallback: string) {
   return error instanceof DocumentRequestError ? error.message : fallback;
 }
 
-export function DocumentWorkspace()
-{
+export function DocumentWorkspace() {
   const { getToken, userId } = useAuth();
 
   if (!userId) return null;
@@ -62,8 +58,7 @@ export function DocumentWorkspace()
   return <Documents key={userId} getToken={getToken} />;
 }
 
-function Documents({ getToken }: { getToken: () => Promise<string | null> })
-{
+function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
   const [rows, setRows] = useState<DocumentSummary[]>([]);
 
   const [cursor, setCursor] = useState<string | null>(null);
@@ -86,14 +81,11 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
     row.failure === 'ENQUEUE_FAILED')
     .map((row) => row.documentId).join(',');
 
-  useEffect(() =>
-  {
+  useEffect(() => {
     let cancelled = false;
 
-    async function load()
-    {
-      try
-      {
+    async function load() {
+      try {
         const token = await getToken();
 
         if (!token) throw new Error('Missing session');
@@ -107,41 +99,33 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
         setCursor(result.nextCursor);
 
         setListError('');
-      }
-      catch (error)
-      {
+      } catch (error) {
         if (!cancelled) setListError(errorMessage(error, 'Could not load your documents.'));
-      }
-      finally
-      {
+      } finally {
         if (!cancelled) setLoading(false);
       }
     }
 
     void load();
 
-    return () =>
-    {
+    return () => {
       cancelled = true;
     };
   }, [getToken]);
 
-  useEffect(() =>
-  {
+  useEffect(() => {
     if (!pending) return;
 
     const controller = new AbortController();
 
     let running = false;
 
-    const timer = window.setInterval(async () =>
-    {
+    const timer = window.setInterval(async () => {
       if (running) return;
 
       running = true;
 
-      try
-      {
+      try {
         const token = await getToken();
 
         if (!token || controller.signal.aborted) return;
@@ -149,16 +133,14 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
         const ids = pending.split(',');
 
         // Poll in groups so a large library does not fan out all its requests at once.
-        for (let offset = 0; offset < ids.length && !controller.signal.aborted; offset += 5)
-        {
+        for (let offset = 0; offset < ids.length && !controller.signal.aborted; offset += 5) {
           const group = ids.slice(offset, offset + 5);
 
           const results = await Promise.allSettled(group.map((id) => getDocument(token, id, controller.signal)));
 
           if (controller.signal.aborted) break;
 
-          const removed = new Set(group.filter((_id, index) =>
-          {
+          const removed = new Set(group.filter((_id, index) => {
             const result = results[index];
 
             return result.status === 'rejected' && result.reason instanceof DocumentRequestError && result.reason.code === 'NOT_FOUND';
@@ -167,25 +149,19 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
           setRows((value) => mergeDocuments(value.filter((row) => !removed.has(row.documentId)),
             results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])));
         }
-      }
-      catch
-      { /* Keep the last known status during a temporary disconnect. */ }
-      finally
-      {
+      } catch { /* Keep the last known status during a temporary disconnect. */ } finally {
         running = false;
       }
     }, 3000);
 
-    return () =>
-    {
+    return () => {
       controller.abort();
 
       window.clearInterval(timer);
     };
   }, [getToken, pending]);
 
-  async function upload(event: FormEvent<HTMLFormElement>)
-  {
+  async function upload(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
     const form = event.currentTarget;
@@ -194,8 +170,7 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
 
     const rawTags = String(body.get('tags') ?? '');
 
-    for (const field of ['name', 'description'])
-    {
+    for (const field of ['name', 'description']) {
       if (!String(body.get(field) ?? '').trim()) body.delete(field);
     }
 
@@ -209,8 +184,7 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
 
     setNotice('');
 
-    try
-    {
+    try {
       const token = await getToken();
 
       if (!token) throw new Error('Missing session');
@@ -224,25 +198,19 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
       form.reset();
 
       uploadKey.current = undefined;
-    }
-    catch (error)
-    {
+    } catch (error) {
       setUploadError(errorMessage(error, 'Could not confirm your upload. Retry to check the same upload.'));
-    }
-    finally
-    {
+    } finally {
       setUploading(false);
     }
   }
 
-  async function retry(document: DocumentSummary)
-  {
+  async function retry(document: DocumentSummary) {
     setRetrying(document.documentId);
 
     setListError('');
 
-    try
-    {
+    try {
       const token = await getToken();
 
       if (!token) throw new Error('Missing session');
@@ -250,25 +218,19 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
       const restarted = await retryDocument(token, document.documentId, document.versionId);
 
       setRows((value) => mergeDocuments(value, [restarted]));
-    }
-    catch (error)
-    {
+    } catch (error) {
       setListError(errorMessage(error, 'Could not retry the document.'));
-    }
-    finally
-    {
+    } finally {
       setRetrying(null);
     }
   }
 
-  async function loadMore(cursorValue?: string)
-  {
+  async function loadMore(cursorValue?: string) {
     setLoading(true);
 
     setListError('');
 
-    try
-    {
+    try {
       const token = await getToken();
 
       if (!token) throw new Error('Missing session');
@@ -278,13 +240,9 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
       setRows((value) => mergeDocuments(value, result.documents));
 
       setCursor(result.nextCursor);
-    }
-    catch (error)
-    {
+    } catch (error) {
       setListError(errorMessage(error, 'Could not load your documents.'));
-    }
-    finally
-    {
+    } finally {
       setLoading(false);
     }
   }
@@ -293,8 +251,7 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> })
     <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
       <section className="self-start rounded-xl border border-border bg-white p-6">
         <h2 className="text-lg font-semibold">Upload a document</h2>
-        <form className="mt-4 space-y-4" onSubmit={upload} onChange={() =>
-        {
+        <form className="mt-4 space-y-4" onSubmit={upload} onChange={() => {
           uploadKey.current = undefined;
         }}>
           <fieldset className="space-y-4" disabled={uploading}>

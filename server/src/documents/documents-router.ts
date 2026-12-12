@@ -9,8 +9,7 @@ import { validateUpload } from './validate.ts';
 
 const parameters = z.object({ id: documentIdSchema, versionId: documentIdSchema.optional() });
 
-function ids(value: unknown)
-{
+function ids(value: unknown) {
   const result = parameters.safeParse(value);
 
   if (!result.success) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
@@ -18,8 +17,7 @@ function ids(value: unknown)
   return result.data;
 }
 
-export function documentRoutes(service: DocumentsService, limits: { maxBytes: number; maxPages: number; search?: KnowledgeSearch })
-{
+export function documentRoutes(service: DocumentsService, limits: { maxBytes: number; maxPages: number; search?: KnowledgeSearch }) {
   const router = Router();
 
   const multipartLimits = {
@@ -37,11 +35,9 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
 
   const parseSearch = json({ limit: '4kb' });
 
-  if (search) router.post('/search', (req, res, next) =>
-  {
+  if (search) router.post('/search', (req, res, next) => {
     parseSearch(req, res, (error) => next(error ? new ApiError(400, 'INVALID_REQUEST', 'Send a valid search query.') : undefined));
-  }, async (req, res) =>
-  {
+  }, async (req, res) => {
     const query = knowledgeSearchQuerySchema.safeParse(req.body);
 
     if (!query.success) throw new ApiError(400, 'INVALID_REQUEST', 'Send a valid search query.');
@@ -49,8 +45,7 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
     res.json(await search(res.locals.userId, query.data.q));
   });
 
-  router.get('/', async (req, res) =>
-  {
+  router.get('/', async (req, res) => {
     const query = documentListQuerySchema.safeParse(req.query);
 
     if (!query.success) throw new ApiError(400, 'INVALID_REQUEST', 'Invalid document pagination.');
@@ -58,13 +53,11 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
     res.json(documentListSchema.parse(await service.list(res.locals.userId, query.data)));
   });
 
-  router.get('/:id', async (req, res) =>
-  {
+  router.get('/:id', async (req, res) => {
     res.json(await service.detail(res.locals.userId, ids(req.params).id));
   });
 
-  router.post('/:id/versions/:versionId/retry', async (req, res) =>
-  {
+  router.post('/:id/versions/:versionId/retry', async (req, res) => {
     const { id, versionId } = ids(req.params);
 
     if (!versionId) throw new ApiError(404, 'NOT_FOUND', 'Document not found.');
@@ -72,8 +65,7 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
     res.status(202).json(await service.retry(res.locals.userId, id, versionId));
   });
 
-  router.post('/', async (req, res) =>
-  {
+  router.post('/', async (req, res) => {
     const key = z.uuid().safeParse(req.get('Idempotency-Key'));
 
     const userId: string = res.locals.userId;
@@ -90,15 +82,11 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
 
     activeUsers.set(userId, userActive + 1);
 
-    try
-    {
-      await new Promise<void>((resolve, reject) =>
-      {
+    try {
+      await new Promise<void>((resolve, reject) => {
         parseUpload(req, res, (error: unknown) => error ? reject(error) : resolve());
-      }).catch((error: unknown) =>
-      {
-        if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE')
-        {
+      }).catch((error: unknown) => {
+        if (error instanceof multer.MulterError && error.code === 'LIMIT_FILE_SIZE') {
           throw new ApiError(413, 'UPLOAD_TOO_LARGE', 'The file exceeds the upload size limit.');
         }
 
@@ -112,9 +100,7 @@ export function documentRoutes(service: DocumentsService, limits: { maxBytes: nu
       const input = await validateUpload(req.file, req.body, limits.maxPages);
 
       res.status(202).json(await service.upload(userId, key.data, input));
-    }
-    finally
-    {
+    } finally {
       active -= 1;
 
       const count = (activeUsers.get(userId) ?? 1) - 1;

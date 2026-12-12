@@ -24,8 +24,7 @@ const cooldown = `
   if tonumber(ARGV[1]) > current then redis.call('PSETEX', KEYS[1], ARGV[2], ARGV[1]) end
 `;
 
-export function retryAt(header: string | null, now = Date.now())
-{
+export function retryAt(header: string | null, now = Date.now()) {
   const hint = header?.trim();
 
   const seconds = hint ? Number(hint) : NaN;
@@ -37,14 +36,12 @@ export function retryAt(header: string | null, now = Date.now())
   return Number.isFinite(date) && date > now ? date : now + 15_000;
 }
 
-export function providerBudget(redis: Pick<Redis, 'eval'>, scope: string, provider: 'openai' | 'pinecone', requests: number, tokens: number)
-{
+export function providerBudget(redis: Pick<Redis, 'eval'>, scope: string, provider: 'openai' | 'pinecone', requests: number, tokens: number) {
   const key = `virallens:kb:{${scope}-${provider}}`;
 
   return {
     maxTokens: tokens,
-    async reserve(weight: number)
-    {
+    async reserve(weight: number) {
       if (!Number.isSafeInteger(weight) || weight < 0 || weight > tokens) throw new RangeError('Call exceeds provider token budget.');
 
       const next = Number(await redis.eval(reserve, 2, `${key}:cooldown`, `${key}:minute`, requests, tokens, weight));
@@ -53,8 +50,7 @@ export function providerBudget(redis: Pick<Redis, 'eval'>, scope: string, provid
 
       if (next > 0) throw new CapacityDelay(next + 100);
     },
-    async defer(until: number)
-    {
+    async defer(until: number) {
       const delay = Math.max(1000, Math.ceil(until - Date.now()));
 
       await redis.eval(cooldown, 1, `${key}:cooldown`, Math.ceil(until), delay);

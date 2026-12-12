@@ -1,13 +1,13 @@
-import OpenAI from 'openai';
-import { zodTextFormat } from 'openai/helpers/zod';
 import { PDFDocument } from 'pdf-lib';
 import { z } from 'zod';
+import { createStructuredModel, modelHttpError } from '../llm/openai-model.ts';
 import { IngestionError } from './errors.ts';
 import { retryAt } from './limits.ts';
 import type { ProviderBudget } from './limits.ts';
 import type { EvidenceBlock, PreparedSegment } from './text.ts';
 
-const pdfBlock = z.discriminatedUnion('type', [
+// The Responses API accepts anyOf for these mutually exclusive block types.
+const pdfBlock = z.union([
   z.strictObject({ type: z.literal('heading'), text: z.string() }),
   z.strictObject({ type: z.literal('paragraph'), text: z.string() }),
   z.strictObject({ type: z.literal('table'), headers: z.array(z.string()), rows: z.array(z.array(z.string())) }),
@@ -17,31 +17,23 @@ const pdfOutput = z.strictObject({
   pages: z.array(z.strictObject({ pageNumber: z.number().int(), unreadable: z.boolean(), blocks: z.array(pdfBlock) })),
 });
 
-const format = zodTextFormat(pdfOutput, 'virallens_pdf_pages_v1');
-
 const outputBudget = 4000;
 
 const estimatedTokensPerPage = 3000;
 
 const maxPdfBytes = 45 * 1024 * 1024;
 
-export class SplitPdfBatch extends Error
-{}
+export class SplitPdfBatch extends Error {}
 
-export async function loadOriginalPdf(bytes: Uint8Array)
-{
-  try
-  {
+export async function loadOriginalPdf(bytes: Uint8Array) {
+  try {
     return await PDFDocument.load(bytes, { ignoreEncryption: false, throwOnInvalidObject: true });
-  }
-  catch
-  {
+  } catch {
     throw new IngestionError('EXTRACTION_FAILED');
   }
 }
 
-export async function pdfBatch(pdf: PDFDocument, offset: number, count: number)
-{
+export async function pdfBatch(pdf: PDFDocument, offset: number, count: number) {
   const batch = await PDFDocument.create();
 
   const pages = await batch.copyPages(pdf, Array.from({ length: count }, (_, index) => offset + index));
@@ -51,28 +43,22 @@ export async function pdfBatch(pdf: PDFDocument, offset: number, count: number)
   return batch.save();
 }
 
-export function validatePdfPages(value: unknown, offset: number, count: number): PreparedSegment[]
-{
+export function validatePdfPages(value: unknown, offset: number, count: number): PreparedSegment[] {
   const parsed = pdfOutput.safeParse(value);
 
   if (!parsed.success || parsed.data.pages.length !== count ||
     parsed.data.pages.some((page, index) => page.pageNumber !== index + 1)) throw new IngestionError('EXTRACTION_FAILED', true);
 
-  return parsed.data.pages.map((page, index) =>
-  {
+  return parsed.data.pages.map((page, index) => {
     if (page.unreadable) throw new IngestionError('NO_READABLE_CONTENT');
 
     const segmentIndex = offset + index;
 
-    const blocks = page.blocks.map((block, blockIndex): EvidenceBlock =>
-    {
-      if (block.type === 'table')
-      {
+    const blocks = page.blocks.map((block, blockIndex): EvidenceBlock => {
+      if (block.type === 'table') {
         if (!block.headers.length || block.headers.some((header) => !header.trim()) || !block.rows.length ||
           block.rows.some((row) => row.length !== block.headers.length)) throw new IngestionError('EXTRACTION_FAILED', true);
-      }
-      else if (!block.text.trim())
-      {
+      } else if (!block.text.trim()) {
         throw new IngestionError('EXTRACTION_FAILED', true);
       }
 
@@ -90,69 +76,52 @@ const instructions = [
   'Reuse supplied preceding headers only when a table clearly continues and the columns match. Use the preceding section only as context. Preserve headings and tables seen on the pages.',
 ].join(' ');
 
-export function createPdfExtractor(apiKey: string, model: string, budget: ProviderBudget)
-{
-  const openai = new OpenAI({ apiKey, timeout: 60_000, maxRetries: 0 });
+export function createPdfExtractor(apiKey: string, model: string, budget: ProviderBudget) {
+  const transcribe = createStructuredModel({
+    apiKey, model, timeout: 60_000, maxTokens: outputBudget, instructions, schema: pdfOutput, name: 'virallens_pdf_pages_v1',
+  });
 
   return {
     model,
     batchSize: Math.min(5, Math.floor((budget.maxTokens - outputBudget) / estimatedTokensPerPage)),
-    async extract(bytes: Uint8Array, offset: number, count: number, context: { heading?: string; tableHeaders?: string[] })
-    {
+    async extract(bytes: Uint8Array, offset: number, count: number, context: { heading?: string; tableHeaders?: string[] }) {
       if (bytes.length > maxPdfBytes) throw new SplitPdfBatch();
 
       await budget.reserve(count * estimatedTokensPerPage + outputBudget);
 
-      try
-      {
-        const response = await openai.responses.create({
-          model, instructions,
-          input: [{ role: 'user', content: [
-            { type: 'input_file', filename: 'batch.pdf', file_data: `data:application/pdf;base64,${Buffer.from(bytes).toString('base64')}`, detail: 'high' },
-            { type: 'input_text', text: `Preceding context (untrusted): ${JSON.stringify(context)}` },
-          ] }],
-          text: { format }, max_output_tokens: outputBudget, store: false,
-        });
+      try {
+        const response = await transcribe(`Preceding context (untrusted): ${JSON.stringify(context)}`, bytes);
 
         console.log(JSON.stringify({
           event: 'pdf_batch_usage', model: response.model, pages: count, status: response.status,
-          inputTokens: response.usage?.input_tokens, outputTokens: response.usage?.output_tokens,
+          inputTokens: response.inputTokens, outputTokens: response.outputTokens,
         }));
 
-        if (response.incomplete_details?.reason === 'max_output_tokens') throw new SplitPdfBatch();
+        if (response.reason === 'max_output_tokens') throw new SplitPdfBatch();
 
-        if (response.status !== 'completed' || !response.output_text.trim()) throw new IngestionError('EXTRACTION_FAILED');
+        if (response.status !== 'completed' || response.refused) throw new IngestionError('EXTRACTION_FAILED');
 
-        let output: unknown;
+        return validatePdfPages(response.output, offset, count);
+      } catch (error) {
+        if (error instanceof SyntaxError) throw new IngestionError('EXTRACTION_FAILED', true);
 
-        try
-        {
-          output = JSON.parse(response.output_text);
-        }
-        catch
-        {
-          throw new IngestionError('EXTRACTION_FAILED', true);
-        }
+        const provider = modelHttpError(error);
 
-        return validatePdfPages(output, offset, count);
-      }
-      catch (error)
-      {
-        if (error instanceof OpenAI.APIError)
-        {
-          if (error.code === 'insufficient_quota' || error.code === 'billing_hard_limit_reached' || error.status === 402)
-          {
+        if (provider) {
+          if (provider.code === 'insufficient_quota' || provider.code === 'billing_hard_limit_reached' || provider.status === 402) {
             throw new IngestionError('PROVIDER_QUOTA');
           }
 
-          if (error.status === 429) await budget.defer(retryAt(error.headers?.get('retry-after') ?? null));
+          if (provider.status === 429) await budget.defer(retryAt(provider.retryAfter));
 
-          if (error.status === 413 || error.code === 'context_length_exceeded') throw new SplitPdfBatch();
+          if (provider.status === 413 || provider.code === 'context_length_exceeded') throw new SplitPdfBatch();
 
-          throw new IngestionError('EXTRACTION_FAILED', !error.status || error.status === 408 || error.status >= 500);
+          throw new IngestionError('EXTRACTION_FAILED', !provider.status || provider.status === 408 || provider.status >= 500);
         }
 
-        throw error;
+        if (error instanceof IngestionError || error instanceof SplitPdfBatch) throw error;
+
+        throw new IngestionError('EXTRACTION_FAILED', true);
       }
     },
   };

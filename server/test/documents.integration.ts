@@ -6,7 +6,7 @@ import type { DocumentQueue } from '../src/documents/queue.ts';
 import type { OriginalStorage } from '../src/documents/storage.ts';
 import { validateUpload } from '../src/documents/validate.ts';
 import { ApiError } from '../src/http-errors.ts';
-import { databaseEnv, readEnv } from '../src/env.ts';
+import { databaseEnv, readEnv } from '../src/config/env.ts';
 import { collectionIndexes } from '../src/db/models.ts';
 
 const env = readEnv(databaseEnv);
@@ -46,12 +46,10 @@ let puts = 0;
 let reads = 0;
 
 const storage: OriginalStorage = {
-  async head({ objectKey })
-  {
+  async head({ objectKey }) {
     return objects.get(objectKey) ?? null;
   },
-  async put({ objectKey })
-  {
+  async put({ objectKey }) {
     if (failPut) throw new Error('Synthetic failure before B2 stores bytes.');
 
     puts += 1;
@@ -64,8 +62,7 @@ const storage: OriginalStorage = {
 
     return version;
   },
-  async verify({ objectKey, objectVersionId })
-  {
+  async verify({ objectKey, objectVersionId }) {
     reads += 1;
 
     if (transient) throw new Error('Synthetic storage timeout');
@@ -77,8 +74,7 @@ const storage: OriginalStorage = {
 };
 
 const queue: DocumentQueue = {
-  async enqueue(payload, id)
-  {
+  async enqueue(payload, id) {
     if (failEnqueue) throw new Error('Synthetic Redis outage');
 
     jobs.set(id, payload);
@@ -87,12 +83,10 @@ const queue: DocumentQueue = {
 
     if (loseEnqueueResponse) throw new Error('Synthetic lost Redis response');
   },
-  async failure()
-  {
+  async failure() {
     return null;
   },
-  async deadLetter(_payload, id, code)
-  {
+  async deadLetter(_payload, id, code) {
     letters.set(id, code);
   },
 };
@@ -101,10 +95,8 @@ const service = createDocumentsService({ client, db, queue, storage, maxDocument
 
 const withCode = (code: string) => (error: unknown) => error instanceof ApiError && error.code === code;
 
-try
-{
-  for (const [name, indexes] of Object.entries(collectionIndexes))
-  {
+try {
+  for (const [name, indexes] of Object.entries(collectionIndexes)) {
     await db.collection(name).createIndexes(indexes);
   }
 
@@ -162,8 +154,7 @@ try
 
   transient = true;
 
-  for (let attempt = 1; attempt <= 5; attempt += 1)
-  {
+  for (let attempt = 1; attempt <= 5; attempt += 1) {
     await assert.rejects(service.verify(payload, firstJob, attempt), /VERIFY_UNAVAILABLE/);
 
     const status = await service.detail(second, unscheduled.documentId);
@@ -262,15 +253,10 @@ try
   await assert.rejects(service.retry(fifth, corrupt.documentId, corrupt.versionId), withCode('CONFLICT'));
 
   console.log('PASS fast worker state cannot regress and corrupt objects require re-upload.');
-}
-finally
-{
-  try
-  {
+} finally {
+  try {
     await db.dropDatabase();
-  }
-  finally
-  {
+  } finally {
     await client.close();
   }
 }

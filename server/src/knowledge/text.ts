@@ -6,14 +6,12 @@ export type PreparedSegment = Pick<ExtractionRecord, 'segmentIndex' | 'source' |
 
 type Table = Extract<EvidenceBlock, { type: 'table' }>;
 
-function markdownRow(line: string)
-{
+function markdownRow(line: string) {
   return line.trim().replace(/^\|/, '').replace(/(?<!\\)\|$/, '').split(/(?<!\\)\|/)
     .map((value) => value.trim().replace(/\\\|/g, '|'));
 }
 
-export function* prepareText(text: string, markdown: boolean): Generator<PreparedSegment>
-{
+export function* prepareText(text: string, markdown: boolean): Generator<PreparedSegment> {
   const lines = text.split(/\r\n|\n|\r/);
 
   let segmentIndex = 0;
@@ -22,10 +20,8 @@ export function* prepareText(text: string, markdown: boolean): Generator<Prepare
 
   let cursor = 0;
 
-  while (cursor < lines.length)
-  {
-    if (!lines[cursor].trim())
-    {
+  while (cursor < lines.length) {
+    if (!lines[cursor].trim()) {
       cursor += 1;
 
       continue;
@@ -39,12 +35,9 @@ export function* prepareText(text: string, markdown: boolean): Generator<Prepare
 
     const marker = markdown ? /^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line) : null;
 
-    if (marker && !inFence)
-    {
+    if (marker && !inFence) {
       inFence = { marker: marker[1][0], width: marker[1].length };
-    }
-    else if (marker && inFence?.marker === marker[1][0] && marker[1].length >= inFence.width && !marker[2].trim())
-    {
+    } else if (marker && inFence?.marker === marker[1][0] && marker[1].length >= inFence.width && !marker[2].trim()) {
       inFence = undefined;
     }
 
@@ -56,28 +49,23 @@ export function* prepareText(text: string, markdown: boolean): Generator<Prepare
 
     let block: EvidenceBlock;
 
-    if (heading)
-    {
+    if (heading) {
       block = { type: 'heading', blockId, text: heading[1].replace(/\s+#+\s*$/, '').trim() };
 
       cursor += 1;
-    }
-    else if (headers.length > 1 && headers.length === separator.length &&
-        separator.every((value) => /^:?-{3,}:?$/.test(value)) && markdownRow(lines[cursor + 2] ?? '').length === headers.length)
-    {
+    } else if (headers.length > 1 && headers.length === separator.length &&
+        separator.every((value) => /^:?-{3,}:?$/.test(value)) && markdownRow(lines[cursor + 2] ?? '').length === headers.length) {
       cursor += 2;
 
       let firstRow = true;
 
       // Give each bounded table segment its own row span and repeat the original headers.
-      while (cursor < lines.length && lines[cursor].includes('|'))
-      {
+      while (cursor < lines.length && lines[cursor].includes('|')) {
         const rowStart = firstRow ? start : cursor;
 
         const rows: Table['rows'] = [];
 
-        while (rows.length < 32 && cursor < lines.length && lines[cursor].includes('|'))
-        {
+        while (rows.length < 32 && cursor < lines.length && lines[cursor].includes('|')) {
           const row = markdownRow(lines[cursor]);
 
           if (row.length !== headers.length) break;
@@ -98,17 +86,14 @@ export function* prepareText(text: string, markdown: boolean): Generator<Prepare
       }
 
       continue;
-    }
-    else
-    {
+    } else {
       const paragraph = [line];
 
       cursor += 1;
 
       while (cursor < lines.length && paragraph.length < 24 && lines[cursor].trim() &&
           (!markdown || !/^ {0,3}(?:#{1,6}\s|`{3,}|~{3,})/.test(lines[cursor])) &&
-          (!markdown || inFence || !lines[cursor].includes('|')))
-      {
+          (!markdown || inFence || !lines[cursor].includes('|'))) {
         paragraph.push(lines[cursor++]);
       }
 
@@ -123,18 +108,15 @@ export function* prepareText(text: string, markdown: boolean): Generator<Prepare
 
 export const chunkByteLimit = 1600;
 
-function* splitBounded(content: string, maxBytes: number)
-{
+function* splitBounded(content: string, maxBytes: number) {
   let part = '';
 
   let bytes = 0;
 
-  for (const character of content)
-  {
+  for (const character of content) {
     const size = Buffer.byteLength(character);
 
-    if (bytes + size > maxBytes)
-    {
+    if (bytes + size > maxBytes) {
       if (part.trim()) yield part.trim();
 
       part = '';
@@ -156,12 +138,10 @@ export type IndexChunk = {
   pageNumber?: number; lineStart?: number; lineEnd?: number;
 };
 
-export function* documentChunks(records: Iterable<ExtractionRecord>): Generator<IndexChunk>
-{
+export function* documentChunks(records: Iterable<ExtractionRecord>): Generator<IndexChunk> {
   let heading = '';
 
-  for (const record of records)
-  {
+  for (const record of records) {
     const documentId = record.documentId.toHexString();
 
     const versionId = record.versionId.toHexString();
@@ -171,8 +151,7 @@ export function* documentChunks(records: Iterable<ExtractionRecord>): Generator<
     const span = record.source.kind === 'page' ? { pageNumber: record.source.pageNumber }
       : { lineStart: record.source.lineStart, lineEnd: record.source.lineEnd };
 
-    for (const block of record.blocks)
-    {
+    for (const block of record.blocks) {
       if (block.type === 'heading') heading = splitBounded(block.text.trim(), 240).next().value ?? '';
 
       const prefix = heading && block.type !== 'heading' ? `${heading}\n` : '';
@@ -184,15 +163,13 @@ export function* documentChunks(records: Iterable<ExtractionRecord>): Generator<
 
       let piece = 0;
 
-      for (const text of texts)
-      {
+      for (const text of texts) {
         const label = block.type === 'table' ? splitBounded(block.headers.join(' | '), 200).next().value : undefined;
 
         const context = label && Buffer.byteLength(text) > chunkByteLimit - Buffer.byteLength(prefix)
           ? `${prefix}Columns: ${label}\n` : prefix;
 
-        for (const part of splitBounded(text, chunkByteLimit - Buffer.byteLength(context)))
-        {
+        for (const part of splitBounded(text, chunkByteLimit - Buffer.byteLength(context))) {
           yield {
             _id: `${versionId}-${record.segmentIndex}-${block.blockId}-${piece}`,
             chunk_text: context + part, documentId, versionId, extractionId, blockId: block.blockId, piece, ...span,

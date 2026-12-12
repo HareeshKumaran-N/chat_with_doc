@@ -17,8 +17,7 @@ const buttonVariants = cva(
   },
 );
 
-export function Button({ className, variant, asChild, ...props }: ComponentProps<'button'> & VariantProps<typeof buttonVariants> & { asChild?: boolean })
-{
+export function Button({ className, variant, asChild, ...props }: ComponentProps<'button'> & VariantProps<typeof buttonVariants> & { asChild?: boolean }) {
   const Component = asChild ? Slot : 'button';
 
   return <Component className={cn(buttonVariants({ variant, className }))} {...props} />;

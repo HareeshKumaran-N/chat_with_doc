@@ -85,6 +85,22 @@ OpenAI `gpt-5.4-mini-2026-03-17` used 8,596 input tokens and 399 output tokens o
 
 The isolated Atlas regression used synthetic provider interruptions. It verified that a delay on page two preserved page one's checkpoint, a delay after upsert skipped the next upsert, an unconfirmed index stayed inactive, and search excluded another tenant and a document marked deleting.
 
+### Phase 4 chat checks
+
+An isolated Atlas run verified that duplicate request IDs save a single exchange, a second tenant cannot read a conversation or download its source, and a source made unavailable during generation causes abstention. The same run verified that older history hides the invalidated answer.
+
+The signed-in browser asked one question across a PDF and a TXT fixture. The answer gave 14 sick leave days per year and a 30-day training interval, citing PDF page 1 and TXT line 1. A follow-up resolved which employees were eligible. An unrelated project-date question returned an abstention with zero citations. The browser opened the supporting quote, downloaded the original PDF with its file name, and recovered all six messages after reloading. An unauthenticated download returned 401. The test removed the isolated provider records.
+
+During a browser run immediately after ingesting a six-page PDF, the cross-document turn passed and the follow-up returned `429 CHAT_BUSY`. Chat shares the OpenAI budget with extraction. The dashboard displays the retry interval when a response includes `Retry-After`.
+
+### LangChain model adapter · 12 December 2026
+
+The production LangChain extractor passed all five evidence checks on the synthetic six-page PDF, including the scan and continued table. The two batches took 5,873 ms combined and used 8,997 input tokens and 399 output tokens. The direct SDK Phase 0 probe also passed all five checks with the same model and fixture. It used its original prompt and schema, took 6,775 ms across the two model calls, and used 8,461 input tokens and 391 output tokens. These are individual runs with different prompts and schemas.
+
+Live LangChain chat calls passed a follow-up rewrite, an answer with an exact supporting quote, and abstention for a question with missing evidence. Local HTTP mocks confirmed high-detail file input, strict output schema, partial JSON recovery, and rate-limit delay without a second provider call.
+
+The Atlas integration rerun was blocked by connectivity. The standalone MongoDB probe also could not reach an eligible Atlas server.
+
 ## AI mistake log
 
 - **10 December 2026.** While setting up the original pnpm workspace, Codex initially wrote root scripts that called `pnpm` directly. Installation via Corepack succeeded, but the root typecheck and probe commands failed on Windows because the pnpm shim was missing from PATH. Adding `corepack pnpm` to the scripts resolved that failure. The typecheck and local probe passed, and the live commands reached their configuration checks.
@@ -92,3 +108,6 @@ The isolated Atlas regression used synthetic provider interruptions. It verified
 - **Phase 1.** The initial browser test bound Next.js to `127.0.0.1` while Clerk used `localhost`. The callback hit a Next.js proxy error. Binding Next.js to `localhost` resolved the redirect and the signed-in browser check passed.
 - **Phase 2.** The Atlas concurrency test exposed an assumption in the upload DTO. MongoDB serialized omitted metadata and page count as `null`, so Zod rejected an otherwise successful upload. The reservation now omits absent optional fields, and the response normalizes existing null values. The Atlas and browser regressions passed after the change.
 - **Phase 3.** The first implementation looked for continuation headers only in the final block of the previous page. Comparing that implementation with the Phase 0 fixture exposed that footers can follow a table. The worker now finds the last table on the previous page. The Atlas regression includes a trailing footer, and the browser smoke retrieved the continued row with the expected headers.
+- **Phase 4.** The first download implementation recognized quoted filenames and the extended UTF-8 form but missed the unquoted filename sent by Express for the synthetic PDF. The browser downloaded it under the fallback name. The client now handles all three forms.
+- **Phase 4.** The first follow-up prompt let a previous training topic carry into a question about leave eligibility. The browser test caught the extra answer. The rewrite now uses earlier turns only to resolve references. A repeat run returned the eligible group with its PDF citation and omitted the training topic.
+- **LangChain migration.** The first live PDF run failed because LangChain converted the Zod discriminated union into `oneOf`, which the Responses API rejected for PDF blocks. Because the three block variants already have distinct type literals, a regular Zod union retained validation and produced the accepted `anyOf` schema. The rerun passed all five PDF checks, and a test checks the outgoing schema shape.

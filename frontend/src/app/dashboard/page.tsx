@@ -4,9 +4,9 @@ import { redirect } from 'next/navigation';
 import { hasClerkConfig } from '@/lib/clerk-config';
 import { SessionPanel } from './session-panel';
 import { DocumentWorkspace } from './documents';
+import { ChatWorkspace } from './chat';
 
-export default async function Dashboard()
-{
+export default async function Dashboard() {
   if (!hasClerkConfig()) redirect('/sign-in');
 
   const session = await auth();
@@ -20,6 +20,7 @@ export default async function Dashboard()
         <UserButton />
       </div>
       <DocumentWorkspace />
+      <ChatWorkspace />
       <SessionPanel />
     </main>
   );

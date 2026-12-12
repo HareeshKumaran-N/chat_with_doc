@@ -76,17 +76,25 @@ export const extractionSchema = z.strictObject({
 
 export type ExtractionRecord = z.infer<typeof extractionSchema>;
 
-export const conversationSchema = z.strictObject({ ...owned, title: z.string().min(1) });
+export const conversationSchema = z.strictObject({ ...owned, title: z.string().min(1), revision: z.number().int().nonnegative() });
 
 export const messageSchema = z.strictObject({
   ...owned,
   conversationId: id,
   role: z.enum(['user', 'assistant']),
   content: z.string(),
-  status: z.enum(['complete', 'abstained', 'failed']),
-  citations: z.array(z.strictObject({ documentId: id, versionId: id, blockId: z.string(), source })),
+  status: z.enum(['complete', 'abstained']),
+  requestId: z.uuid(),
+  ordinal: z.number().int().nonnegative(),
+  citations: z.array(z.strictObject({
+    number: positiveInteger, documentId: id, versionId: id, extractionId: id, blockId: z.string(),
+    name: z.string(), source, quote: z.string().min(1),
+  })),
   invalidatedAt: z.date().optional(),
 });
+
+export type ConversationRecord = z.infer<typeof conversationSchema>;
+export type MessageRecord = z.infer<typeof messageSchema>;
 
 export const collectionIndexes: Record<string, IndexDescription[]> = {
   documents: [
@@ -104,10 +112,12 @@ export const collectionIndexes: Record<string, IndexDescription[]> = {
     { key: { userId: 1, versionId: 1, segmentIndex: 1 } },
     { key: { versionId: 1, segmentIndex: 1 }, unique: true },
   ],
-  conversations: [{ key: { userId: 1, updatedAt: -1 } }],
+  conversations: [{ key: { userId: 1, updatedAt: -1 } }, { key: { userId: 1, _id: -1 } }],
   messages: [
     { key: { userId: 1, conversationId: 1, createdAt: 1 } },
     { key: { userId: 1, 'citations.versionId': 1 } },
+    { key: { userId: 1, conversationId: 1, ordinal: -1 }, unique: true, partialFilterExpression: { ordinal: { $exists: true } } },
+    { key: { userId: 1, conversationId: 1, requestId: 1, role: 1 }, unique: true, partialFilterExpression: { requestId: { $exists: true } } },
   ],
   document_dead_letters: [{ key: { dueAt: 1 } }],
 };

@@ -52,3 +52,15 @@ The developer chose npm to simplify setup for reviewers using Node.js. The three
 - Use one concurrent ingestion job per BullMQ queue across worker processes. Upstash applies atomic per-provider request and estimated token windows. Capacity delays preserve the BullMQ retry count. An operation that goes 30 minutes without progress because of capacity limits fails with a retryable status. Exhausted provider quota fails immediately with an explicit status. [BullMQ delayed jobs](https://docs.bullmq.io/patterns/process-step-jobs)
 - Use high-detail OpenAI PDF batches with a maximum of five pages, carrying the last section and preceding table headers across batches. Split on size or output limits. Parse TXT and explicit Markdown structures locally and keep ambiguous layouts as literal text with their line ranges.
 - Use Pinecone's integrated embedding and stable chunk IDs. Record upsert confirmation and semantic visibility separately in MongoDB. Activate the pending version in a MongoDB transaction only after all expected IDs appear in semantic search. Pin the index host on the version so changing index configuration requires reindexing.
+
+## Phase 4 grounded chat
+
+- Reuse owner-scoped Pinecone search and expand small passages from MongoDB. Put evidence from distinct retrieved documents first. The OpenAI Responses API uses bounded structured calls for rewriting and answering with the installed SDK. Rewriting sees the last three user questions. The answer model receives the current question, the rewrite, and the current evidence. [OpenAI Structured Outputs](https://developers.openai.com/api/docs/guides/structured-outputs)
+- Require an exact supplied quote for each citation, resolve citation numbers server-side, and abstain if any claim omits support or proposes an unknown source. Exact quote checks verify provenance. Semantic factual support remains a separate evaluation criterion.
+- Persist a user and assistant message together after verifying the supplied sources are still active. A per-conversation revision handles concurrent writes. The private-source route serves the checked original as an attachment after checking tenancy, lifecycle, and active version.
+- Limit an owner to six new turn attempts per minute and share the provider-wide OpenAI budgets with ingestion. The assistant response is non-streaming.
+
+## LangChain model calls
+
+- Use the pinned LangChain OpenAI adapter for PDF extraction, question rewrites, and chat answers. Keep page validation, citation checks, retry budgets, and Pinecone retrieval in the application. The Phase 0 probe keeps the direct OpenAI SDK as an independent reference.
+- Send the native high-detail PDF block and preserve incomplete response status before LangChain parses JSON. The ingestion worker uses that status to split the batch. Provider tracing and verbose prompt logging are disabled for document traffic.

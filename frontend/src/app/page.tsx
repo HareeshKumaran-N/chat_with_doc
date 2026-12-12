@@ -1,8 +1,7 @@
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 
-export default function Home()
-{
+export default function Home() {
   return (
     <main className="mx-auto max-w-5xl px-6 py-20 sm:py-28">
       <h1 className="max-w-2xl text-5xl leading-tight font-bold tracking-tight sm:text-6xl">Chat with your documents</h1>

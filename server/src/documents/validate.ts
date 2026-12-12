@@ -5,19 +5,16 @@ import { ApiError } from '../http-errors.ts';
 
 const formats = { pdf: 'application/pdf', txt: 'text/plain', md: 'text/markdown', markdown: 'text/markdown' } as const;
 
-export async function validateUpload(file: { originalname: string; buffer: Buffer }, body: Record<string, unknown>, maxPages: number)
-{
+export async function validateUpload(file: { originalname: string; buffer: Buffer }, body: Record<string, unknown>, maxPages: number) {
   const originalFilename = file.originalname.split(/[/\\]/).at(-1)?.trim().normalize('NFC') ?? '';
 
   const extension = originalFilename.split('.').at(-1)?.toLowerCase();
 
-  if (!originalFilename || originalFilename.length > 255 || /[\p{Cc}]/u.test(originalFilename))
-  {
+  if (!originalFilename || originalFilename.length > 255 || /[\p{Cc}]/u.test(originalFilename)) {
     throw new ApiError(400, 'INVALID_REQUEST', 'Use a filename of 255 characters or fewer.');
   }
 
-  if (!extension || !originalFilename.includes('.') || !Object.hasOwn(formats, extension))
-  {
+  if (!extension || !originalFilename.includes('.') || !Object.hasOwn(formats, extension)) {
     throw new ApiError(415, 'UNSUPPORTED_MEDIA', 'Choose a PDF, TXT, or Markdown file.');
   }
 
@@ -25,54 +22,40 @@ export async function validateUpload(file: { originalname: string; buffer: Buffe
 
   const isPdf = file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
 
-  if ((mimeType === 'application/pdf') !== isPdf)
-  {
+  if ((mimeType === 'application/pdf') !== isPdf) {
     throw new ApiError(415, 'UNSUPPORTED_MEDIA', 'The file content does not match its extension.');
   }
 
   let pageCount: number | undefined;
 
-  if (isPdf)
-  {
-    try
-    {
+  if (isPdf) {
+    try {
       const pdf = await PDFDocument.load(file.buffer, { ignoreEncryption: false, throwOnInvalidObject: true });
 
       pageCount = pdf.getPageCount();
 
       if (!pageCount) throw new Error('Empty PDF');
-    }
-    catch
-    {
+    } catch {
       throw new ApiError(422, 'INVALID_DOCUMENT', 'The PDF is damaged, empty, or password protected.');
     }
 
     if (pageCount > maxPages) throw new ApiError(413, 'UPLOAD_TOO_LARGE', `PDFs may contain up to ${maxPages} pages.`);
-  }
-  else
-  {
-    try
-    {
+  } else {
+    try {
       const text = new TextDecoder('utf-8', { fatal: true }).decode(file.buffer);
 
       if (!text.trim() || /[\u0000-\u0008\u000B\u000E-\u001F\u007F]/u.test(text)) throw new Error('Invalid text');
-    }
-    catch
-    {
+    } catch {
       throw new ApiError(422, 'INVALID_DOCUMENT', 'Text documents must contain readable UTF-8 text.');
     }
   }
 
   let tags: unknown = body.tags;
 
-  if (typeof tags === 'string')
-  {
-    try
-    {
+  if (typeof tags === 'string') {
+    try {
       tags = JSON.parse(tags);
-    }
-    catch
-    {
+    } catch {
       throw new ApiError(400, 'INVALID_REQUEST', 'Tags must be a JSON array.');
     }
   }

@@ -5,8 +5,7 @@ import { hasClerkConfig } from './lib/clerk-config';
 
 const authenticate = clerkMiddleware({ signInUrl: '/sign-in', signUpUrl: '/sign-up' });
 
-export default function proxy(request: NextRequest, event: NextFetchEvent)
-{
+export default function proxy(request: NextRequest, event: NextFetchEvent) {
   return hasClerkConfig() ? authenticate(request, event) : NextResponse.next();
 }
 

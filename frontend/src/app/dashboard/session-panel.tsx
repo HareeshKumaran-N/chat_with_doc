@@ -7,8 +7,7 @@ import { getApiSession } from '@/lib/api';
 
 type SessionState = 'idle' | 'verifying' | 'verified' | 'error';
 
-export function SessionPanel()
-{
+export function SessionPanel() {
   const { getToken, isLoaded, userId } = useAuth();
 
   const [state, setState] = useState<SessionState>('idle');
@@ -20,16 +19,13 @@ export function SessionPanel()
     error: 'Could not verify your session. Check that the API is running and try again.',
   };
 
-  async function verify()
-  {
+  async function verify() {
     setState('verifying');
 
-    try
-    {
+    try {
       const token = await getToken();
 
-      if (!token)
-      {
+      if (!token) {
         setState('error');
 
         return;
@@ -38,9 +34,7 @@ export function SessionPanel()
       const session = await getApiSession(token);
 
       setState(session.userId === userId ? 'verified' : 'error');
-    }
-    catch
-    {
+    } catch {
       setState('error');
     }
   }

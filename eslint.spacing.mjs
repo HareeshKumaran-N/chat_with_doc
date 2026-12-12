@@ -31,7 +31,7 @@ export default {
         next: blockStatement,
       },
     ],
-    '@stylistic/brace-style': ['error', 'allman', { allowSingleLine: false }],
+    '@stylistic/brace-style': ['error', '1tbs', { allowSingleLine: false }],
     '@stylistic/indent': ['error', 2, { SwitchCase: 1 }],
     '@stylistic/no-trailing-spaces': 'error',
     '@stylistic/no-multiple-empty-lines': ['error', { max: 1 }],

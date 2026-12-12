@@ -8,13 +8,11 @@ const file = (originalname: string, bytes: Uint8Array | string) => ({
   originalname, buffer: typeof bytes === 'string' ? Buffer.from(bytes, 'utf8') : Buffer.from(bytes),
 });
 
-function withCode(code: string)
-{
+function withCode(code: string) {
   return (error: unknown) => error instanceof ApiError && error.code === code;
 }
 
-test('validates UTF-8, normalizes metadata and hashes the original bytes', async () =>
-{
+test('validates UTF-8, normalizes metadata and hashes the original bytes', async () => {
   const input = file('notes.md', '# Sample\nPrice: £42');
 
   const first = await validateUpload(input, { tags: '[" test "]' }, 100);
@@ -36,8 +34,7 @@ test('validates UTF-8, normalizes metadata and hashes the original bytes', async
   assert.match(first.sha256, /^[0-9a-f]{64}$/);
 });
 
-test('rejects unsupported and mismatched media, malformed text and unknown metadata', async () =>
-{
+test('rejects unsupported and mismatched media, malformed text and unknown metadata', async () => {
   await assert.rejects(validateUpload(file('image.png', 'hi'), {}, 100), withCode('UNSUPPORTED_MEDIA'));
 
   await assert.rejects(validateUpload(file('example.pdf', 'hi'), {}, 100), withCode('UNSUPPORTED_MEDIA'));
@@ -51,8 +48,7 @@ test('rejects unsupported and mismatched media, malformed text and unknown metad
   await assert.rejects(validateUpload(file('example.txt', 'hello'), { userId: 'user_wrong' }, 100), withCode('INVALID_REQUEST'));
 });
 
-test('rejects damaged and encrypted PDFs and enforces the configured page limit', async () =>
-{
+test('rejects damaged and encrypted PDFs and enforces the configured page limit', async () => {
   const pdf = await PDFDocument.create();
 
   pdf.addPage();

@@ -6,18 +6,15 @@ import type { IndexChunk } from './text.ts';
 
 export type SearchHit = { _id: string; [property: string]: unknown };
 
-export function createKnowledgeIndex(apiKey: string, name: string, budget: ProviderBudget)
-{
+export function createKnowledgeIndex(apiKey: string, name: string, budget: ProviderBudget) {
   const pinecone = new Pinecone({
     apiKey, maxRetries: 0,
-    fetchApi: async (input, init) =>
-    {
+    fetchApi: async (input, init) => {
       const timeout = AbortSignal.timeout(15_000);
 
       const response = await fetch(input, { ...init, signal: init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout });
 
-      if (response.status === 429)
-      {
+      if (response.status === 429) {
         const quota = /monthly|(?:current|per) month|billing|insufficient.*credits/i.test(await response.clone().text().catch(() => ''));
 
         const header = response.headers.get('retry-after');
@@ -36,21 +33,16 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
 
   let target: Promise<{ host: string; model: string }> | undefined;
 
-  async function call<T>(weight: number, action: () => Promise<T>)
-  {
+  async function call<T>(weight: number, action: () => Promise<T>) {
     await budget.reserve(weight);
 
-    try
-    {
+    try {
       return await action();
-    }
-    catch (error)
-    {
+    } catch (error) {
       // SDK error wrappers keep the original fetch failure in the cause chain.
       let cause: unknown = error;
 
-      while (cause instanceof Error)
-      {
+      while (cause instanceof Error) {
         if (cause instanceof CapacityDelay) await budget.defer(cause.until);
 
         if (cause instanceof IngestionError) throw cause;
@@ -62,10 +54,8 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
     }
   }
 
-  function describe()
-  {
-    target ??= call(0, async () =>
-    {
+  function describe() {
+    target ??= call(0, async () => {
       const index = await pinecone.indexes.describe(name);
 
       const field = index.schema?.fields?.chunk_text;
@@ -75,8 +65,7 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
       if (!index.status.ready || embedding?.model !== 'llama-text-embed-v2') throw new IngestionError('INDEX_UNAVAILABLE', true);
 
       return { host: index.host, model: embedding.model };
-    }).catch((error: unknown) =>
-    {
+    }).catch((error: unknown) => {
       target = undefined;
 
       throw error;
@@ -85,8 +74,7 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
     return target;
   }
 
-  async function documents(namespace: string)
-  {
+  async function documents(namespace: string) {
     const { host } = await describe();
 
     return pinecone.index({ host, namespace }).documents;
@@ -95,8 +83,7 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
   return {
     maxTokens: budget.maxTokens,
     describe,
-    async upsert(namespace: string, chunks: IndexChunk[], batchKey: string)
-    {
+    async upsert(namespace: string, chunks: IndexChunk[], batchKey: string) {
       const index = await documents(namespace);
 
       const weight = chunks.reduce((sum, chunk) => sum + Buffer.byteLength(chunk.chunk_text), 0);
@@ -107,8 +94,7 @@ export function createKnowledgeIndex(apiKey: string, name: string, budget: Provi
 
       console.log(JSON.stringify({ event: 'index_batch_usage', records: chunks.length, embeddingTokens: response.usage?.embedTotalTokens }));
     },
-    async search(namespace: string, query: string, filter: Record<string, unknown>, topK: number): Promise<SearchHit[]>
-    {
+    async search(namespace: string, query: string, filter: Record<string, unknown>, topK: number): Promise<SearchHit[]> {
       const index = await documents(namespace);
 
       const response = await call(Buffer.byteLength(query), () => index.search({

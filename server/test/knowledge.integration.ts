@@ -2,13 +2,15 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { MongoClient, ObjectId } from 'mongodb';
 import { PDFDocument } from 'pdf-lib';
+import { createChatsService } from '../src/chat/service.ts';
 import { collectionIndexes } from '../src/db/models.ts';
 import type { DocumentRecord, ExtractionRecord, VersionRecord } from '../src/db/models.ts';
 import type { DocumentJob, DocumentQueue } from '../src/documents/queue.ts';
 import { createDocumentsService } from '../src/documents/service.ts';
 import type { OriginalStorage } from '../src/documents/storage.ts';
 import { validateUpload } from '../src/documents/validate.ts';
-import { databaseEnv, readEnv } from '../src/env.ts';
+import { databaseEnv, readEnv } from '../src/config/env.ts';
+import { ApiError } from '../src/http-errors.ts';
 import { CapacityDelay } from '../src/knowledge/errors.ts';
 import type { KnowledgeIndex } from '../src/knowledge/index.ts';
 import { createIngestion } from '../src/knowledge/ingest.ts';
@@ -42,53 +44,43 @@ let pauseVisibility = true;
 let unconfirmed = true;
 
 const storage: OriginalStorage = {
-  async head()
-  {
+  async head() {
     return null;
   },
-  async put()
-  {
+  async put() {
     return 'synthetic-object';
   },
-  async verify()
-  {
+  async verify() {
     return 'verified';
   },
 };
 
 const queue: DocumentQueue = {
-  async enqueue(payload, id)
-  {
+  async enqueue(payload, id) {
     jobs.set(id, payload);
   },
-  async failure()
-  {
+  async failure() {
     return null;
   },
-  async deadLetter()
-  {},
+  async deadLetter() {},
 };
 
 const index: KnowledgeIndex = {
   maxTokens: 8_000,
-  async describe()
-  {
+  async describe() {
     return { host: 'synthetic-index', model: 'llama-text-embed-v2' };
   },
-  async upsert(namespace, chunks, batchKey)
-  {
+  async upsert(namespace, chunks, batchKey) {
     assert.equal(namespace, user);
 
     upserts += 1;
 
     for (const chunk of chunks) vectors.set(chunk._id, { ...chunk, batchKey });
   },
-  async search(namespace, _query, filter)
-  {
+  async search(namespace, _query, filter) {
     assert([user, other].includes(namespace));
 
-    if (filter.batchKey && pauseVisibility)
-    {
+    if (filter.batchKey && pauseVisibility) {
       pauseVisibility = false;
 
       throw new CapacityDelay(Date.now() + 60_000);
@@ -103,8 +95,7 @@ const index: KnowledgeIndex = {
 
 const service = createDocumentsService({ client, db, queue, storage, maxDocuments: 50 });
 
-const search = createKnowledgeSearch(db, index, async () =>
-{});
+const { search, retrieve } = createKnowledgeSearch(db, index, async () => {});
 
 const versions = db.collection<VersionRecord>('document_versions');
 
@@ -114,8 +105,7 @@ const evidence = db.collection<ExtractionRecord>('extractions');
 
 const now = new Date();
 
-try
-{
+try {
   for (const [name, indexes] of Object.entries(collectionIndexes)) await db.collection(name).createIndexes(indexes);
 
   const pdf = await PDFDocument.create();
@@ -148,26 +138,22 @@ try
 
   const ingest = createIngestion({
     client, db, index,
-    async readOriginal()
-    {
+    async readOriginal() {
       reads += 1;
 
       return { outcome: 'verified', bytes };
     },
     pdf: {
       model: 'synthetic-model', batchSize: 1,
-      async extract(_batch, offset, count, context)
-      {
+      async extract(_batch, offset, count, context) {
         assert.equal(count, 1);
 
         requestedPages.push(offset + 1);
 
-        if (offset === 1)
-        {
+        if (offset === 1) {
           assert.deepEqual(context.tableHeaders, ['Mode', 'Weekend cap']);
 
-          if (pauseExtraction)
-          {
+          if (pauseExtraction) {
             pauseExtraction = false;
 
             throw new CapacityDelay(Date.now() + 60_000);
@@ -269,20 +255,88 @@ try
 
   assert.deepEqual(await search(other, 'Rail'), { matches: [] });
 
-  await documents.updateOne({ _id: document, userId: user }, { $set: { lifecycle: 'DELETING' } });
+  let removeDuringAnswer = false;
+
+  const chat = createChatsService({
+    client, db, retrieve,
+    async reserve() {},
+    async readOriginal() {
+      return { outcome: 'verified', bytes };
+    },
+    model: {
+      async rewrite(_question, questions) {
+        assert.deepEqual(questions, ['What is the Rail cap?']);
+
+        return 'Rail weekend cap';
+      },
+      async answer(_question, _query, supplied) {
+        const evidence = supplied.find((item) => item.text.includes('Mode: Rail'));
+
+        assert(evidence);
+
+        if (removeDuringAnswer) await documents.updateOne({ _id: document, userId: user }, { $set: { lifecycle: 'DELETING' } });
+
+        return { result: { status: 'answered', claims: [
+          { text: 'Rail has a weekend cap of 96.', support: [{ id: evidence.id, quote: 'Weekend cap: 96' }] },
+        ] }, supplied };
+      },
+    },
+  });
+
+  const denied = (error: unknown) => error instanceof ApiError && error.status === 404;
+
+  const conversation = await chat.create(user);
+
+  const inputTurn = { requestId: randomUUID(), question: 'What is the Rail cap?' };
+
+  const [first, replay] = await Promise.all([
+    chat.send(user, conversation.id, inputTurn),
+    chat.send(user, conversation.id, inputTurn),
+  ]);
+
+  assert.deepEqual(first, replay);
+
+  assert.equal(first.assistant.status, 'complete');
+
+  assert.equal(first.assistant.citations[0].versionId, fixture.versionId);
+
+  assert.equal((await chat.history(user, conversation.id)).messages.length, 2);
+
+  assert.deepEqual(await chat.list(other), { conversations: [], nextCursor: null });
+
+  await assert.rejects(chat.history(other, conversation.id), denied);
+
+  await assert.rejects(chat.send(other, conversation.id, inputTurn), denied);
+
+  await assert.rejects(chat.original(other, fixture.documentId, fixture.versionId), denied);
+
+  assert.deepEqual((await chat.original(user, fixture.documentId, fixture.versionId)).bytes, bytes);
+
+  removeDuringAnswer = true;
+
+  const stale = await chat.send(user, conversation.id, { requestId: randomUUID(), question: 'What about on weekends?' });
+
+  assert.equal(stale.assistant.status, 'abstained');
+
+  assert.deepEqual(stale.assistant.citations, []);
+
+  const history = await chat.history(user, conversation.id);
+
+  assert.equal(history.messages[1].status, 'invalidated');
+
+  assert.deepEqual(history.messages[1].citations, []);
+
+  await assert.rejects(chat.original(user, fixture.documentId, fixture.versionId), denied);
+
+  console.log('PASS Atlas chat ownership, duplicate turn recovery, private downloads, and invalidation during generation.');
 
   assert.deepEqual(await search(user, 'Rail'), { matches: [] });
 
   console.log('PASS Atlas checkpoint resume, rate-limit wait, visibility gating, historical migration, idempotence, and tenant/lifecycle scoping.');
-}
-finally
-{
-  try
-  {
+} finally {
+  try {
     await db.dropDatabase();
-  }
-  finally
-  {
+  } finally {
     await client.close();
   }
 }
