@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import type { z } from 'zod';
 import { Button } from '@/components/ui/button';
-import { DocumentRequestError, getDocument, listDocuments, retryDocument, uploadDocument } from '@/lib/api';
+import { deleteDocument, DocumentRequestError, getDocument, listDocuments, replaceDocument, retryDocument, uploadDocument } from '@/lib/api';
 
 type DocumentSummary = z.infer<typeof documentSummarySchema>;
 
@@ -32,7 +32,7 @@ const failures: Record<NonNullable<DocumentSummary['failure']>, string> = {
 
 const stageText = { verifying: 'Verifying file', extracting: 'Extracting evidence', indexing: 'Indexing evidence' };
 
-const inputStyle = 'w-full rounded-md border border-border bg-background px-3 py-2 text-sm text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
+const inputStyle = 'mt-1.5 w-full rounded-xl border border-border bg-background px-3 py-2 text-base text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary sm:text-sm';
 
 function mergeDocuments(previous: DocumentSummary[], updates: DocumentSummary[]) {
   const rows = new Map(previous.map((document) => [document.documentId, document]));
@@ -77,9 +77,35 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
 
   const uploadKey = useRef<string | undefined>(undefined);
 
+  const removedDocuments = useRef(new Set<string>());
+
+  const activeVersions = useRef(new Map<string, string>());
+
+  const actionDialog = useRef<HTMLDialogElement>(null);
+
+  const replacementKey = useRef<string | undefined>(undefined);
+
+  const [action, setAction] = useState<{ kind: 'replace' | 'delete'; document: DocumentSummary }>();
+
+  const [actionError, setActionError] = useState('');
+
+  const [actionBusy, setActionBusy] = useState(false);
+
+  const [libraryNotice, setLibraryNotice] = useState('');
+
   const pending = rows.filter((row) => ['UPLOADING', 'STORED', 'QUEUED', 'PROCESSING', 'AWAITING_INDEX', 'WAITING_CAPACITY'].includes(row.status) ||
     row.failure === 'ENQUEUE_FAILED')
     .map((row) => row.documentId).join(',');
+
+  useEffect(() => {
+    const next = new Map(rows.flatMap(({ documentId, activeVersionId }) => activeVersionId ? [[documentId, activeVersionId]] : []));
+
+    const switched = [...next].some(([id, version]) => activeVersions.current.has(id) && activeVersions.current.get(id) !== version);
+
+    activeVersions.current = next;
+
+    if (switched) window.dispatchEvent(new Event('virallens:document-access-changed'));
+  }, [rows]);
 
   useEffect(() => {
     let cancelled = false;
@@ -146,8 +172,10 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
             return result.status === 'rejected' && result.reason instanceof DocumentRequestError && result.reason.code === 'NOT_FOUND';
           }));
 
-          setRows((value) => mergeDocuments(value.filter((row) => !removed.has(row.documentId)),
-            results.flatMap((result) => result.status === 'fulfilled' ? [result.value] : [])));
+          for (const id of removed) removedDocuments.current.add(id);
+
+          setRows((value) => mergeDocuments(value.filter((row) => !removedDocuments.current.has(row.documentId)),
+            results.flatMap((result) => result.status === 'fulfilled' && !removedDocuments.current.has(result.value.documentId) ? [result.value] : [])));
         }
       } catch { /* Keep the last known status during a temporary disconnect. */ } finally {
         running = false;
@@ -237,7 +265,7 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
 
       const result = await listDocuments(token, cursorValue);
 
-      setRows((value) => mergeDocuments(value, result.documents));
+      setRows((value) => mergeDocuments(value, result.documents.filter((row) => !removedDocuments.current.has(row.documentId))));
 
       setCursor(result.nextCursor);
     } catch (error) {
@@ -247,61 +275,183 @@ function Documents({ getToken }: { getToken: () => Promise<string | null> }) {
     }
   }
 
+  function openAction(kind: 'replace' | 'delete', document: DocumentSummary) {
+    setAction({ kind, document });
+
+    setActionError('');
+
+    setNotice('');
+
+    replacementKey.current = undefined;
+
+  }
+
+  useEffect(() => {
+    if (action && !actionDialog.current?.open) actionDialog.current?.showModal();
+  }, [action]);
+
+  async function confirmAction(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    if (!action || actionBusy) return;
+
+    const form = event.currentTarget;
+
+    const body = new FormData(form);
+
+    setActionBusy(true);
+
+    setActionError('');
+
+    try {
+      const token = await getToken();
+
+      if (!token) throw new Error('Missing session');
+
+      const id = action.document.documentId;
+
+      if (action.kind === 'replace') {
+        replacementKey.current ??= crypto.randomUUID();
+
+        const saved = await replaceDocument(token, id, body, replacementKey.current);
+
+        setRows((value) => mergeDocuments(value, [saved]));
+
+        setLibraryNotice('Replacement uploaded. The current version stays available until the new one is ready.');
+      } else {
+        const deleted = await deleteDocument(token, id);
+
+        removedDocuments.current.add(id);
+
+        setRows((value) => value.filter((row) => row.documentId !== id));
+
+        setLibraryNotice(deleted.lifecycle === 'DELETED'
+          ? 'Document deleted.' : 'Document removed from your library. File cleanup continues in the background.');
+
+        window.dispatchEvent(new Event('virallens:document-access-changed'));
+      }
+
+      form.reset();
+
+      actionDialog.current?.close();
+    } catch (error) {
+      setActionError(errorMessage(error, 'Could not confirm the change. Try again.'));
+    } finally {
+      setActionBusy(false);
+    }
+  }
+
   return (
-    <div className="mt-8 grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,1.5fr)]">
-      <section className="self-start rounded-xl border border-border bg-white p-6">
-        <h2 className="text-lg font-semibold">Upload a document</h2>
-        <form className="mt-4 space-y-4" onSubmit={upload} onChange={() => {
+    <section aria-labelledby="documents-heading" className="workspace-panel min-w-0">
+      <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-5">
+        <div>
+          <h2 id="documents-heading" className="text-lg font-semibold tracking-[-.025em]">Documents</h2>
+          <p className="mt-0.5 text-sm text-muted-foreground">PDF, TXT, and Markdown</p>
+        </div>
+      </header>
+      <div className="border-b border-border bg-[#f8faff] px-5 py-4">
+        <form className="space-y-3" onSubmit={upload} onChange={() => {
           uploadKey.current = undefined;
         }}>
-          <fieldset className="space-y-4" disabled={uploading}>
-            <label className="block text-sm font-medium">File
-              <input className={inputStyle} type="file" name="file" accept=".pdf,.txt,.md,.markdown" required />
+          <fieldset className="space-y-3" disabled={uploading}>
+            <label className="block text-sm font-medium">Add a file
+              <input className={`${inputStyle} min-w-0 bg-white file:mr-2 file:cursor-pointer file:border-0 file:bg-transparent file:font-semibold file:text-primary`} type="file" name="file" accept=".pdf,.txt,.md,.markdown" required />
             </label>
-            <label className="block text-sm font-medium">Name <span className="font-normal text-foreground/65">(optional)</span>
-              <input className={inputStyle} name="name" maxLength={120} />
-            </label>
-            <label className="block text-sm font-medium">Description <span className="font-normal text-foreground/65">(optional)</span>
-              <textarea className={inputStyle} name="description" maxLength={1000} rows={2} />
-            </label>
-            <label className="block text-sm font-medium">Tags <span className="font-normal text-foreground/65">(optional, comma separated)</span>
-              <input className={inputStyle} name="tags" maxLength={350} />
-            </label>
-            <Button type="submit">{uploading ? 'Uploading…' : 'Upload document'}</Button>
+            <details className="text-sm">
+              <summary className="cursor-pointer font-medium text-muted-foreground focus-visible:outline-primary">Optional document details</summary>
+              <div className="mt-3 space-y-3">
+                <label className="block text-sm font-medium">Name
+                  <input className={inputStyle} name="name" maxLength={120} />
+                </label>
+                <label className="block text-sm font-medium">Description
+                  <textarea className={inputStyle} name="description" maxLength={1000} rows={2} />
+                </label>
+                <label className="block text-sm font-medium">Tags <span className="font-normal text-muted-foreground">(comma separated)</span>
+                  <input className={inputStyle} name="tags" maxLength={350} />
+                </label>
+              </div>
+            </details>
+            <Button type="submit" className="w-full">{uploading ? 'Uploading…' : 'Upload document'}</Button>
           </fieldset>
           {uploadError && <p role="alert" className="text-sm text-red-800">{uploadError}</p>}
-          <p role="status" className="text-sm text-foreground/75">{uploading ? 'Sending your file to private storage.' : notice}</p>
+          {(uploading || notice) && <p role="status" className="text-sm text-muted-foreground">{uploading ? 'Sending your file to private storage.' : notice}</p>}
         </form>
-      </section>
-      <section aria-labelledby="documents-heading" className="self-start rounded-xl border border-border bg-white p-6">
-        <h2 id="documents-heading" className="text-lg font-semibold">Your documents</h2>
+      </div>
+      <div className="px-5 py-4">
+        {libraryNotice && <p role="status" className="mb-2 text-sm text-muted-foreground">{libraryNotice}</p>}
         {listError && <p role="alert" className="mt-3 text-sm text-red-800">{listError}</p>}
         {loading && !rows.length && <p role="status" className="mt-3 text-sm text-foreground/75">Loading documents…</p>}
-        {!loading && !rows.length && !listError && <p className="mt-3 text-sm text-foreground/75">Your uploads will appear here.</p>}
-        <ul className="mt-3 divide-y divide-border">
+        {!loading && !rows.length && !listError && (
+          <div className="flex items-center gap-3 py-2">
+            <span className="document-symbol" aria-hidden="true">FILE</span>
+            <p className="text-sm text-muted-foreground">Your uploaded documents will appear here.</p>
+          </div>
+        )}
+        <ul className="divide-y divide-border">
           {rows.map((document) => (
-            <li key={document.documentId} className="flex flex-wrap items-start justify-between gap-3 py-4">
+            <li key={document.documentId} className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 py-3">
+              <span className="document-symbol" aria-hidden="true">{document.originalFilename.split('.').at(-1)?.slice(0, 3).toUpperCase() ?? 'FILE'}</span>
               <div className="min-w-0">
-                <h3 className="break-words font-semibold">{document.name}</h3>
-                <p className="break-words text-sm text-foreground/70">{document.originalFilename}</p>
-                <p className="mt-1 text-sm font-medium" role="status">
+                <h3 className="wrap-anywhere text-sm font-semibold">{document.name}</h3>
+                {document.name !== document.originalFilename && <p className="wrap-anywhere text-xs text-muted-foreground">{document.originalFilename}</p>}
+                <p className={`mt-1 text-xs font-medium ${document.status === 'READY' ? 'text-[#167049]' : 'text-muted-foreground'}`} role="status">
                   {document.status === 'PROCESSING' && document.stage ? stageText[document.stage] : statusText[document.status]}
                   {document.status === 'WAITING_CAPACITY' && document.retryAt &&
                     ` · Next attempt after ${new Date(document.retryAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`}
                 </p>
+                {document.activeVersionId && document.activeVersionId !== document.versionId && (
+                  <p className="mt-1 text-xs text-muted-foreground">The previous version is still available.</p>
+                )}
                 {document.failure && <p className="text-sm text-red-800">{failures[document.failure]}</p>}
+                <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1">
+                  {document.retryable && (
+                    <button type="button" className="min-h-8 text-xs font-semibold text-primary hover:underline disabled:opacity-50" disabled={retrying !== null} onClick={() => void retry(document)}>
+                      {retrying === document.documentId ? 'Retrying…' : 'Retry'}
+                    </button>
+                  )}
+                  {document.activeVersionId && (document.status === 'READY' || (document.status === 'FAILED' && document.failure !== 'ENQUEUE_FAILED')) && (
+                    <button type="button" className="min-h-8 text-xs font-semibold text-primary hover:underline" onClick={() => openAction('replace', document)}>Replace</button>
+                  )}
+                  <button type="button" className="min-h-8 text-xs font-semibold text-destructive hover:underline" onClick={() => openAction('delete', document)}>Delete</button>
+                </div>
               </div>
-              {document.retryable && (
-                <Button type="button" variant="outline" disabled={retrying !== null} onClick={() => void retry(document)}>
-                  {retrying === document.documentId ? 'Retrying…' : 'Retry'}
-                </Button>
-              )}
             </li>
           ))}
         </ul>
         {cursor && <Button type="button" variant="outline" disabled={loading} onClick={() => void loadMore(cursor)}>Load more</Button>}
         {listError && !rows.length && <Button type="button" variant="outline" disabled={loading} onClick={() => void loadMore()}>Reload documents</Button>}
-      </section>
-    </div>
+      </div>
+      <dialog ref={actionDialog} aria-labelledby="document-action-heading"
+        className="workspace-panel m-auto w-[calc(100%-2rem)] max-w-md p-5 text-foreground sm:p-6"
+        onCancel={(event) => {
+          if (actionBusy) event.preventDefault();
+        }}
+        onClose={() => setAction(undefined)}>
+        {action && (
+          <form onSubmit={confirmAction} className="space-y-4" onChange={() => {
+            replacementKey.current = undefined;
+          }}>
+            <div>
+              <h2 id="document-action-heading" className="text-xl font-semibold">{action.kind === 'delete' ? 'Delete document?' : 'Replace document'}</h2>
+              <p className="mt-1 wrap-anywhere text-sm font-medium">{action.document.name}</p>
+            </div>
+            <p className="text-sm text-muted-foreground">
+              {action.kind === 'delete' ? 'This removes the document from search and disables downloads. Answers that cite it will become unavailable.' :
+                'The current version stays searchable until the replacement is ready.'}
+            </p>
+            {action.kind === 'replace' && <label className="block text-sm font-medium">Replacement file
+              <input className={inputStyle} type="file" name="file" accept=".pdf,.txt,.md,.markdown" disabled={actionBusy} required />
+            </label>}
+            {actionError && <p role="alert" className="text-sm text-destructive">{actionError}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="outline" disabled={actionBusy} onClick={() => actionDialog.current?.close()}>Cancel</Button>
+              <Button type="submit" variant={action.kind === 'delete' ? 'danger' : 'default'} disabled={actionBusy}>
+                {actionBusy ? 'Working…' : action.kind === 'delete' ? 'Delete document' : 'Upload replacement'}
+              </Button>
+            </div>
+          </form>
+        )}
+      </dialog>
+    </section>
   );
 }

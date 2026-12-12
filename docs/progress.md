@@ -75,3 +75,9 @@ Phase 4 passed its exit criterion and is ready for developer review. [Evaluation
 - Added deletion tombstones and worker cleanup of originals, search records, jobs, extractions, and assistant citations. Separate live provider checks verified scoped cleanup in B2, Pinecone, and Upstash.
 
 Phase 5 is ready for review. Phase 6 adds the document management controls and polishes chat. [Evaluation results](evaluation.md)
+
+## Phase 6 · Interface polish
+
+- Redesigned the welcome screen and workspace using Apple-inspired typography, restrained color and motion, and a responsive library and chat layout.
+- Added replacement and deletion dialogs, visible retry and replacement states, and chat evidence built on the shadcn Message and Bubble patterns.
+- Lint, production build, and all 22 automated tests passed. A signed-in browser smoke passed for the document and chat controls using mocked API responses. [Evaluation results](evaluation.md)

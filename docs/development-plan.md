@@ -44,7 +44,7 @@
 - Exit: no stale/deleted/foreign content returned in tested scenarios; cleanup verifiable.
 
 ## Phase 6 — UX polish
-- [ ] Document management panel, replace/delete confirmation, retry feedback, chat sidebar, sources, responsive layout.
+- [x] Document management panel, replace/delete confirmation, retry feedback, chat sidebar, sources, responsive layout.
 - Exit: reviewer can sign up and complete all main flows without instructions beyond README.
 
 ## Phase 7 — evaluation

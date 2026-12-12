@@ -105,6 +105,10 @@ The Atlas integration rerun was blocked by connectivity. The standalone MongoDB 
 
 Both integration suites passed on a disposable loopback MongoDB replica set after the configured Atlas cluster was unreachable. The replacement tests checked that search continued using the prior version until the swap, then blocked its download and hid its old chat answer. The deletion tests checked owner access, one-time quota release, immediate exclusion, writer lease delays, cleanup retry, and stored assistant-answer redaction. Separate live B2, Pinecone, and Upstash smoke tests confirmed removal of the target synthetic versions and jobs while neighboring records remained accessible.
 
+### Phase 6 interface checks
+
+The production build, lint, and all 22 automated tests passed. A Chromium smoke test used a real Clerk development sign-up and mocked document and chat API responses. It exercised upload, chat quotes, replacement pending and active states, Escape and confirmation in the delete dialog, and history refresh after both document changes. The test detected no horizontal overflow at desktop, tablet, or mobile widths. The test account was removed. The browser run did not exercise the live ingestion and chat providers.
+
 ## AI mistake log
 
 - **Phase 5.** The first cleanup implementation cleared the Pinecone write deadline immediately after upsert returned. Code review caught that the records might still be invisible to a delete filter. The deadline now remains in place through the provider's visibility window, and the deletion regression verifies that a fresh writer deadline defers cleanup.

@@ -74,3 +74,8 @@ The developer chose npm to simplify setup for reviewers using Node.js. The three
 - Tombstone first so search, source downloads, and chat history stop serving the affected version immediately. Per-version deadlines cover outstanding writes that may have reached the provider even when the client timed out. Cleanup reconciles cancelled and superseded versions and retries until external data is absent.
 - Citation persistence writes a revision to each supplied source in the same transaction. A simultaneous deletion or replacement modifies the document row and forces MongoDB to retry the citation check. Cleanup overwrites affected assistant answers. User-authored messages remain in the conversation.
 - B2 cleanup lists and removes exact object versions, including a stored upload whose response was lost. Pinecone cleanup uses the saved index host, the owner namespace, and the version filter. [Backblaze version listing](https://www.backblaze.com/apidocs/s3-list-object-versions) · [Pinecone Documents SDK](https://sdk.pinecone.io/typescript/classes/Documents.html)
+
+## Phase 6 interface
+
+- Organize the workspace around the document library and conversation. Use system typography, light layered surfaces, a restrained blue accent, and quick press feedback with a reduced-motion alternative. Cite evidence next to the answer and give destructive actions a confirmation dialog.
+- Adapt the shadcn/ui Message and Bubble primitives to the existing frontend. Conversations, document mutations, and source authorization continue through the Express API. [shadcn Chat pattern](https://ui.shadcn.com/docs/ai-elements/radix/chat)

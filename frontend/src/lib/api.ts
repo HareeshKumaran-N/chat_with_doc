@@ -1,6 +1,6 @@
 import {
   apiErrorSchema, chatHistorySchema, chatTurnResultSchema, conversationListSchema, conversationSchema,
-  documentListSchema, documentSummarySchema, sessionSchema,
+  documentDeletionSchema, documentListSchema, documentSummarySchema, sessionSchema,
 } from '@virallens/shared/api';
 import type { z } from 'zod';
 
@@ -91,6 +91,16 @@ export function retryDocument(token: string, documentId: string, versionId: stri
   return documentRequest(token, `/api/documents/${documentId}/versions/${versionId}/retry`, documentSummarySchema, {
     method: 'POST',
   }, 20_000);
+}
+
+export function replaceDocument(token: string, documentId: string, body: FormData, key: string) {
+  return documentRequest(token, `/api/documents/${documentId}/versions`, documentSummarySchema, {
+    method: 'POST', body, headers: { 'Idempotency-Key': key },
+  }, 120_000);
+}
+
+export function deleteDocument(token: string, documentId: string) {
+  return documentRequest(token, `/api/documents/${documentId}`, documentDeletionSchema, { method: 'DELETE' });
 }
 
 export function createChat(token: string) {

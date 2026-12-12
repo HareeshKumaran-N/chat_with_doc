@@ -1,15 +1,104 @@
 @import "tailwindcss";
 
 @theme inline {
-  --color-background: #faf9f6;
-  --color-foreground: #182522;
-  --color-border: #d9dfd6;
-  --color-primary: #124e43;
+  --color-background: #f4f5f8;
+  --color-foreground: #1b2230;
+  --color-border: #e0e5ee;
+  --color-primary: #2457e6;
   --color-primary-foreground: #ffffff;
-  --color-muted: #edf1ea;
+  --color-muted: #eef2fa;
+  --color-muted-foreground: #505d75;
+  --color-destructive: #a51e39;
 }
 
 body {
   background: var(--color-background);
   color: var(--color-foreground);
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+:root {
+  --ease-interface: cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.brand-mark {
+  display: grid;
+  width: 2rem;
+  aspect-ratio: 1;
+  place-items: center;
+  color: white;
+  border-radius: .67rem;
+  background: linear-gradient(150deg, #708dfe, #2554df 65%, #173bae);
+  box-shadow: inset 0 1px 1px #ffffff60, 0 2px 5px #163fa633;
+  font-size: .92rem;
+  font-weight: 750;
+  letter-spacing: -.08em;
+}
+
+.workspace-backdrop {
+  background: radial-gradient(ellipse at 80% 0%, #eaf0ff 0%, transparent 53%);
+}
+
+.workspace-panel {
+  border: 1px solid var(--color-border);
+  border-radius: 1.35rem;
+  background-color: #fff;
+  box-shadow: 0 1px 2px #263b5910, 0 12px 32px #263b5908;
+}
+
+.document-symbol {
+  position: relative;
+  display: grid;
+  width: 2.5rem;
+  height: 2.8rem;
+  flex-shrink: 0;
+  place-items: end center;
+  padding-bottom: .38rem;
+  border: 1px solid #d8e3ff;
+  border-radius: .65rem;
+  background: linear-gradient(155deg, #f8faff, #e6edff);
+  color: #2450bc;
+  font-size: .56rem;
+  font-weight: 750;
+  letter-spacing: .06em;
+}
+
+.document-symbol::before {
+  content: "";
+  position: absolute;
+  width: .82rem;
+  height: .44rem;
+  top: .65rem;
+  border-block: 1px solid #8da6ed;
+}
+
+.chat-emblem {
+  width: 3.45rem;
+  height: 3.45rem;
+  display: grid;
+  place-items: center;
+  margin-inline: auto;
+  border-radius: 1.12rem;
+  background: linear-gradient(145deg, #f8faff, #e9efff);
+  border: 1px solid #e2e9fd;
+  color: #2a54ca;
+  font-size: 1.55rem;
+}
+
+.interface-button {
+  transition: transform 130ms var(--ease-interface), background-color 150ms, border-color 150ms;
+}
+
+.interface-button:active {
+  transform: scale(.97);
+}
+
+dialog::backdrop {
+  background: #18233865;
+  backdrop-filter: blur(3px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .interface-button { transition: none; }
+  .interface-button:active { transform: none; }
 }

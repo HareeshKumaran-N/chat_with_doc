@@ -13,9 +13,12 @@ export const metadata: Metadata = {
 export default function Layout({ children }: { children: ReactNode }) {
   const content = (
     <>
-      <header className="border-b border-border">
-        <nav aria-label="Main" className="mx-auto flex h-16 max-w-5xl items-center px-6">
-          <Link href="/" className="font-bold tracking-tight">ViralLens</Link>
+      <header className="border-b border-border bg-white/80 backdrop-blur-xl">
+        <nav aria-label="Main" className="mx-auto flex h-15 max-w-[88rem] items-center px-5 sm:px-8">
+          <Link href="/" className="inline-flex items-center gap-2.5 font-semibold tracking-tight">
+            <span className="brand-mark" aria-hidden="true">VL</span>
+            ViralLens
+          </Link>
         </nav>
       </header>
       {children}
