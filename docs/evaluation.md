@@ -109,6 +109,14 @@ Both integration suites passed on a disposable loopback MongoDB replica set afte
 
 The production build, lint, and all 22 automated tests passed. A Chromium smoke test used a real Clerk development sign-up and mocked document and chat API responses. It exercised upload, chat quotes, replacement pending and active states, Escape and confirmation in the delete dialog, and history refresh after both document changes. The test detected no horizontal overflow at desktop, tablet, or mobile widths. The test account was removed. The browser run did not exercise the live ingestion and chat providers.
 
+### Phase 7 evaluation
+
+A temporary set of synthetic PDF, Markdown, and TXT files passed the normal upload validator. The six-page PDF was rendered and inspected for legibility. The developer will supply the files for the workspace evaluation.
+
+Atlas responded to the standalone ping in 856 ms. Both isolated Atlas suites and all 24 automated tests passed. The Atlas suites exercised owner isolation, duplicate turn recovery, replacement, cleanup, source invalidation, rate-limit waiting and queue retry using synthetic providers and disposable databases.
+
+An excerpt-only smoke with `gpt-5.4-mini-2026-03-17` passed cross-file synthesis with two citations, the TXT code lookup with one citation, and abstention for an unsupported question with zero citations. The conflicting-amounts case abstained when given five excerpts. A narrower rerun with the two relevant excerpts cited both amounts correctly. The first four calls used 2,012 input and 323 output tokens. The narrower rerun used 410 input and 162 output tokens. This smoke exercised generation and exact-quote checks with supplied evidence. Live ingestion, retrieval, and streaming under the requested Clerk account remain pending because browser access was unavailable.
+
 ## AI mistake log
 
 - **Phase 5.** The first cleanup implementation cleared the Pinecone write deadline immediately after upsert returned. Code review caught that the records might still be invisible to a delete filter. The deadline now remains in place through the provider's visibility window, and the deletion regression verifies that a fresh writer deadline defers cleanup.
@@ -121,3 +129,15 @@ The production build, lint, and all 22 automated tests passed. A Chromium smoke 
 - **Phase 4.** The first download implementation recognized quoted filenames and the extended UTF-8 form but missed the unquoted filename sent by Express for the synthetic PDF. The browser downloaded it under the fallback name. The client now handles all three forms.
 - **Phase 4.** The first follow-up prompt let a previous training topic carry into a question about leave eligibility. The browser test caught the extra answer. The rewrite now uses earlier turns only to resolve references. A repeat run returned the eligible group with its PDF citation and omitted the training topic.
 - **LangChain migration.** The first live PDF run failed because LangChain converted the Zod discriminated union into `oneOf`, which the Responses API rejected for PDF blocks. Because the three block variants already have distinct type literals, a regular Zod union retained validation and produced the accepted `anyOf` schema. The rerun passed all five PDF checks, and a test checks the outgoing schema shape.
+
+### Conversational RAG refinement
+
+The isolated Atlas document and knowledge suites passed with network access. The extended knowledge suite verifies social routing without retrieval, saved social-turn recovery, both-role history, uncertain intent taking retrieval, inactive history exclusion, in-flight source invalidation and cleanup of a message with a history-only contextSources dependency. Restricted-runtime attempts could not connect to Atlas, reporting EACCES and a topology-closed error during cleanup. Network-enabled reruns completed successfully.
+
+Synthetic OpenAI checks using gpt-5.4-mini-2026-03-17 and the shared Upstash provider budget passed greeting, acknowledgement and capability classification. A subsequent mixed greeting/document request routed as analytical, and a follow-up using both roles routed as follow_up. Supplied-evidence answer checks passed a two-price comparison with a cited recommendation, a supported price with a missing cancellation-notice limitation, and an unsupported launch-date abstention. The evidence included malicious instructions, and the checked responses did not emit the injected marker. A final call with the updated output instructions produced a specific cancellation-notice limitation using an exact excerpt of the current question. Across ten calls the usage logs reported 5,699 input and 570 output tokens. These checks use supplied synthetic evidence and do not measure live Pinecone retrieval quality or establish injection immunity.
+
+The first live smoke stopped on a routing assertion that accepted only document and analytical, excluding the also-valid follow_up and uncertain retrieval paths. That failed sample did not log its actual intent, so its classification cannot be assessed. The corrected smoke accepts all grounded routing intents, logs the result and passed with analytical and follow_up. This was a test-design mistake, caught by the failed assertion and review of the intended routing contract.
+
+Uncited limitations and clarification text is rendered by the server, with only exact current-question excerpts allowed as topic labels. Quote checks establish provenance, while semantic support for recommendations and intent correctness remain model-dependent. Local token budgets use o200k_base estimates and may differ from provider counts. Complete parent tables can still be only one segment of a larger table.
+
+Final local verification passed workspace typechecking, workspace lint, all 34 automated tests and git diff whitespace checks. The lint run reports an existing deprecated stylistic-rule warning. No browser or new live ingestion/Pinecone end-to-end evaluation was performed for this slice.

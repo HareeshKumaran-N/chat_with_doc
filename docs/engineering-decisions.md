@@ -85,3 +85,11 @@ The developer chose npm to simplify setup for reviewers using Node.js. The three
 - Adopt the tweakcn Notebook palette and typography across the app. Merge the registry's light and dark values into the shared theme and preserve the existing layout and DotGrid. Next.js self-hosts Architects Daughter and Fira Code. [Notebook registry](https://tweakcn.com/r/themes/notebook.json)
 
 - Use shadcn Message Scroller with a fixed-height transcript and a separate composer. Group citation controls by file version and retain the individual evidence in the source panel. Stream the saved, validated answer to the browser in small chunks using the existing authenticated chat endpoint. [shadcn Chat](https://ui.shadcn.com/docs/ai-elements/radix/chat)
+
+## Conversational RAG refinement
+
+- Preserve the developer-provided master prompt verbatim and centralize routing and output instructions under server/src/chat/prompts/. Reuse the existing structured rewrite call for intent classification. Application-owned social replies avoid both retrieval cost and uncited factual model output.
+- Keep recent context to 12 messages and 2,000 tokens, with a separate 6,000-token evidence budget. Use the declared js-tiktoken dependency and o200k_base encoding on serialized inputs. Provider usage can differ from these local estimates. Reserve schema, instruction and output overhead and reject incompatible startup budgets.
+- Expand existing parent blocks at retrieval time, keeping complete sentences and table rows. Keep topK at eight and distinguish parent-block coverage from exhaustive document coverage.
+- Keep the public message statuses. Internal typed answer parts support partial answers and cited interpretations. Limitations and clarifications render application-owned prose with optional exact current-question excerpts. This trades expressive freedom in uncited text for a bounded path that cannot emit arbitrary factual claims.
+- Persist optional contextSources for history-dependent answers and extend active checks, transaction fencing and cleanup. Exact quotes establish provenance, while semantic entailment and routing correctness remain evaluation concerns.

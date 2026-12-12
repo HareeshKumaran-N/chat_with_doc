@@ -101,6 +101,7 @@ export const messageSchema = z.strictObject({
     name: z.string(), source, quote: z.string().min(1),
   })),
   invalidatedAt: z.date().optional(),
+  contextSources: z.array(z.strictObject({ documentId: id, versionId: id })).optional(),
 });
 
 export type ConversationRecord = z.infer<typeof conversationSchema>;
@@ -130,6 +131,7 @@ export const collectionIndexes: Record<string, IndexDescription[]> = {
     { key: { userId: 1, conversationId: 1, createdAt: 1 } },
     { key: { userId: 1, 'citations.versionId': 1 } },
     { key: { userId: 1, 'citations.documentId': 1 } },
+    { key: { userId: 1, 'contextSources.versionId': 1 } },
     { key: { userId: 1, conversationId: 1, ordinal: -1 }, unique: true, partialFilterExpression: { ordinal: { $exists: true } } },
     { key: { userId: 1, conversationId: 1, requestId: 1, role: 1 }, unique: true, partialFilterExpression: { requestId: { $exists: true } } },
   ],

@@ -23,10 +23,13 @@ try {
     retrieve,
     readOriginal: documents.storage.read,
     reserve: providers.reserveChat,
+    historyMessages: ai.CHAT_HISTORY_MAX_MESSAGES,
+    historyTokens: ai.CHAT_HISTORY_TOKEN_BUDGET,
     model: createChatModel(
       ai.OPENAI_API_KEY,
       ai.OPENAI_CHAT_MODEL,
-      providers.budget('openai', ai.OPENAI_REQUESTS_PER_MINUTE, ai.OPENAI_TOKENS_PER_MINUTE)
+      providers.budget('openai', ai.OPENAI_REQUESTS_PER_MINUTE, ai.OPENAI_TOKENS_PER_MINUTE),
+      ai.CHAT_EVIDENCE_TOKEN_BUDGET
     ),
   });
 

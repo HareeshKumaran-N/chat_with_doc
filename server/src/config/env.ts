@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { minimumChatCapacity } from '../chat/model.ts';
 
 const origin = z.url({ protocol: /^https?$/ }).refine((value) => {
   const url = new URL(value);
@@ -54,7 +55,16 @@ const openAIEnv = knowledgeIndexEnv.extend({
 
 export const ingestionEnv = openAIEnv.extend({ OPENAI_EXTRACTION_MODEL: z.string().min(1) });
 
-export const chatEnv = openAIEnv.extend({ OPENAI_CHAT_MODEL: z.string().min(1) });
+export const chatEnv = openAIEnv.extend({
+  OPENAI_CHAT_MODEL: z.string().min(1),
+  CHAT_HISTORY_MAX_MESSAGES: z.coerce.number().int().min(1).max(12).default(12),
+  CHAT_HISTORY_TOKEN_BUDGET: z.coerce.number().int().positive().default(2000),
+  CHAT_EVIDENCE_TOKEN_BUDGET: z.coerce.number().int().positive().default(6000),
+}).superRefine((env, context) => {
+  if (env.OPENAI_TOKENS_PER_MINUTE < minimumChatCapacity(env.CHAT_HISTORY_TOKEN_BUDGET, env.CHAT_EVIDENCE_TOKEN_BUDGET)) {
+    context.addIssue({ code: 'custom', path: ['OPENAI_TOKENS_PER_MINUTE'], message: 'Chat context and output exceed the configured provider token capacity.' });
+  }
+});
 
 export function readEnv<T>(schema: z.ZodType<T>): T {
   const result = schema.safeParse(process.env);

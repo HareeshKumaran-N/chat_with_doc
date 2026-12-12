@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { MongoClient, ObjectId } from 'mongodb';
 import { PDFDocument } from 'pdf-lib';
 import { createChatsService } from '../src/chat/service.ts';
+import type { ChatModel, ModelHistory } from '../src/chat/model.ts';
 import { collectionIndexes } from '../src/db/models.ts';
 import type { DocumentRecord, ExtractionRecord, VersionRecord } from '../src/db/models.ts';
 import { createDocumentCleanup } from '../src/documents/cleanup.ts';
@@ -260,27 +261,40 @@ try {
 
   let removeDuringAnswer = false;
 
+  let intent: Awaited<ReturnType<ChatModel['rewrite']>>['intent'] = 'document';
+
+  let observedHistory: ModelHistory[] = [];
+
+  let retrievalCalls = 0;
+
   const chat = createChatsService({
-    client, db, retrieve,
+    client, db,
+    async retrieve(userId, query) {
+      retrievalCalls += 1;
+
+      return retrieve(userId, query);
+    },
     async reserve() {},
     async readOriginal() {
       return { outcome: 'verified', bytes };
     },
     model: {
-      async rewrite(_question, questions) {
-        assert.deepEqual(questions, ['What is the Rail cap?']);
+      async rewrite(question, history) {
+        observedHistory = history;
 
-        return 'Rail weekend cap';
+        return { intent, query: question };
       },
-      async answer(_question, _query, supplied) {
+      async answer(_question, _query, supplied, history) {
+        assert.deepEqual(history, observedHistory);
+
         const evidence = supplied.find((item) => item.text.includes('Mode: Rail'));
 
         assert(evidence);
 
         if (removeDuringAnswer) await documents.updateOne({ _id: document, userId: user }, { $set: { lifecycle: 'DELETING' } });
 
-        return { result: { status: 'answered', claims: [
-          { text: 'Rail has a weekend cap of 96.', support: [{ id: evidence.id, quote: 'Weekend cap: 96' }] },
+        return { result: { status: 'answered', parts: [
+          { kind: 'fact', text: 'Rail has a weekend cap of 96.', support: [{ id: evidence.id, quote: 'Weekend cap: 96' }] },
         ] }, supplied };
       },
     },
@@ -305,6 +319,43 @@ try {
 
   assert.equal((await chat.history(user, conversation.id)).messages.length, 2);
 
+  const dependentChat = await chat.create(user);
+
+  const storedAnswer = await db.collection('messages').findOne({ userId: user, conversationId: new ObjectId(conversation.id), role: 'assistant' });
+
+  assert(storedAnswer);
+
+  const dependentMessage = new ObjectId();
+
+  await db.collection('messages').insertOne({
+    ...storedAnswer, _id: dependentMessage, conversationId: new ObjectId(dependentChat.id), requestId: randomUUID(), ordinal: 0,
+    content: 'Context-dependent clarification', citations: [], contextSources: [{ documentId: document, versionId: version }],
+  });
+
+  assert.equal((await chat.history(user, dependentChat.id)).messages[0].status, 'complete');
+
+  for (const social of ['greeting', 'acknowledgement', 'capability', 'unrelated'] as const) {
+    intent = social;
+
+    const socialChat = await chat.create(user);
+
+    const before = retrievalCalls;
+
+    const turn = { requestId: randomUUID(), question: social };
+
+    const response = await chat.send(user, socialChat.id, turn);
+
+    assert.equal(response.assistant.status, 'complete');
+
+    assert.deepEqual(response.assistant.citations, []);
+
+    assert.deepEqual(await chat.send(user, socialChat.id, turn), response);
+
+    assert.equal(retrievalCalls, before);
+  }
+
+  intent = 'uncertain';
+
   assert.deepEqual(await chat.list(other), { conversations: [], nextCursor: null });
 
   await assert.rejects(chat.history(other, conversation.id), denied);
@@ -319,6 +370,8 @@ try {
 
   const stale = await chat.send(user, conversation.id, { requestId: randomUUID(), question: 'What about on weekends?' });
 
+  assert.deepEqual(observedHistory.map((row) => row.role), ['user', 'assistant']);
+
   assert.equal(stale.assistant.status, 'abstained');
 
   assert.deepEqual(stale.assistant.citations, []);
@@ -329,7 +382,17 @@ try {
 
   assert.deepEqual(history.messages[1].citations, []);
 
+  assert.equal((await chat.history(user, dependentChat.id)).messages[0].status, 'invalidated');
+
   await assert.rejects(chat.original(user, fixture.documentId, fixture.versionId), denied);
+
+  removeDuringAnswer = false;
+
+  await chat.send(user, conversation.id, { requestId: randomUUID(), question: 'Could you clarify?' });
+
+  assert(!observedHistory.some((row) => row.role === 'assistant' && row.content.includes('weekend cap of 96')));
+
+  assert(observedHistory.length <= 12);
 
   console.log('PASS Atlas chat ownership, duplicate turn recovery, private downloads, and invalidation during generation.');
 
@@ -459,6 +522,12 @@ try {
   assert(!savedMessage?.content.includes('96'));
 
   console.log('PASS deletion tombstone, writer lease, cleanup, and chat redaction.');
+
+  const redactedDependency = await db.collection('messages').findOne({ _id: dependentMessage });
+
+  assert(redactedDependency?.invalidatedAt);
+
+  assert.deepEqual(redactedDependency.contextSources, []);
 } finally {
   try {
     await db.dropDatabase();

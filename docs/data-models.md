@@ -13,3 +13,5 @@ The server defines Zod schemas for documents, versions, extractions, conversatio
 - document_dead_letters tracks terminal failures until the worker confirms delivery to BullMQ's dead-letter queue. Redis remains the job transport and MongoDB remains authoritative for status.
 
 Use private object key `users/<userId>/documents/<documentId>/<versionId>.<ext>` with controlled identifiers. No client-specified keys. No raw file buffers in queue. Ensure deletion retries can still find all keys/IDs until cleanup is verified. Handle multiple replacements with conditional writes or reject overlapping operations for V1.
+
+Conversational chat adds optional messages.contextSources entries containing documentId and versionId. These internal dependencies cover supplied evidence and history source versions, including sources not directly cited by the new answer. History and idempotent replay check them alongside citations. Cleanup redacts matches on either field and clears both arrays. Existing messages without this field remain valid. The index setup includes userId plus contextSources.versionId.

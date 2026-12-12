@@ -94,3 +94,17 @@ Phase 5 is ready for review. Phase 6 adds the document management controls and p
 
 - With the installed MongoDB driver, overlapping reads against an unreachable address reproduced both `MongoServerSelectionError` and `MongoTopologyClosedError`. Document and chat routes now wait for one shared initial connection attempt. A failed attempt can be retried by a later request, and known connection failures return a safe 503.
 - The configured Atlas ping still fails. A separate probe found a TLS handshake alert from each of the three configured members. Local tests exercise the API response and recovery using a simulated outage.
+
+## Phase 7 · Evaluation in progress
+
+- Atlas connectivity and both isolated regression suites passed. The live model passed three of four supplied-evidence cases on the first run. The conflict case passed with the two relevant excerpts on a narrower rerun. [Evaluation results](evaluation.md)
+- Upload, indexing and chat checks will use files supplied by the developer in their signed-in workspace.
+
+### Conversational RAG refinement
+
+- Added both-role recent history, capped at 12 messages and 2,000 tokens by default, with active-version filtering before model use. Routing and generation both receive the selected context.
+- Extended the rewrite call with intent classification. Application-owned greetings, acknowledgements, capability replies and redirects bypass retrieval. Document, analytical, follow-up and uncertain requests keep the existing RAG path.
+- Preserved the supplied master prompt verbatim in the dedicated chat prompts directory. Internal answer parts support partial findings, cited interpretations and bounded clarifications. Exact citation validation and the public JSON/NDJSON contracts remain in place.
+- Replaced byte truncation with a configurable 6,000-token evidence budget, whole sentences and labelled rows, parent-table expansion and explicit coverage. Pinecone topK remains eight.
+- Added optional contextSources dependencies to saved assistant messages. Transaction fencing, history, replay and lifecycle cleanup cover these dependencies as well as citations. Existing stored records need no backfill. The existing index setup adds the context-source lookup index when rerun.
+- Both isolated Atlas suites and bounded synthetic OpenAI checks passed. See evaluation.md for the initial restricted-network failures, corrected smoke assertion and remaining semantic-grounding limits. This slice is ready for developer review after local checks.

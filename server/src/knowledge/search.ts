@@ -68,10 +68,14 @@ export function createKnowledgeSearch(db: Db, index: KnowledgeIndex, reserveSear
           !record.documentId.equals(documentId) || !record.versionId.equals(hit.versionId) ||
           !hit._id.startsWith(`${hit.versionId}-${record.segmentIndex}-${hit.blockId}-`)) return [];
 
+        const tableRows = block.type === 'table' ? block.rows.map((row) =>
+          block.headers.map((header, column) => `${header.trim()}: ${(row[column] ?? '').trim()}`).join('\n')) : undefined;
+
         return [{
           documentId, versionId: hit.versionId, name: document.name, source: record.source, excerpt: hit.chunk_text,
           extractionId: hit.extractionId, blockId: hit.blockId,
-          text: block.type !== 'table' && block.text.length <= 1600 ? block.text.trim() : hit.chunk_text,
+          text: tableRows ? tableRows.join('\n\n') : block.type !== 'table' ? block.text.trim() : '',
+          tableRows: tableRows ? [...tableRows.filter((row) => hit.chunk_text.includes(row)), ...tableRows.filter((row) => !hit.chunk_text.includes(row))] : undefined,
         }];
       }) };
     } catch (error) {

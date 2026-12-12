@@ -7,8 +7,10 @@ import type { createOriginalStorage } from '../documents/storage.ts';
 import { ApiError } from '../http-errors.ts';
 import { CapacityDelay } from '../knowledge/errors.ts';
 import type { KnowledgeRetrieval } from '../knowledge/search.ts';
-import { chatBusy } from './model.ts';
+import { chatBusy, chatDefaults } from './model.ts';
 import type { ChatModel, ModelAnswer, ModelEvidence } from './model.ts';
+import { boundHistory } from './context.ts';
+import { conversationalReplies } from './prompts/routing.ts';
 
 type EvidenceHit = Awaited<ReturnType<KnowledgeRetrieval>>['matches'][number];
 type Citation = MessageRecord['citations'][number];
@@ -24,8 +26,12 @@ function conversationDto(row: ConversationRecord) {
 
 const locationKey = ({ documentId, versionId }: Location) => `${documentId}/${versionId}`;
 
+function messageSources(row: MessageRecord) {
+  return [...new Map([...row.citations, ...(row.contextSources ?? [])].map((source) => [locationKey(source), source])).values()];
+}
+
 function messageDto(row: MessageRecord, active: Set<string>) {
-  if (row.invalidatedAt || row.citations.some((citation) => !active.has(locationKey(citation)))) {
+  if (row.invalidatedAt || messageSources(row).some((citation) => !active.has(locationKey(citation)))) {
     return chatMessageSchema.parse({
       id: row._id.toHexString(), role: row.role, status: 'invalidated',
       content: 'A source for this answer is no longer available.', citations: [],
@@ -39,8 +45,8 @@ function messageDto(row: MessageRecord, active: Set<string>) {
   });
 }
 
-export function groundedAnswer(result: ModelAnswer | null, supplied: ModelEvidence[], hits: Map<string, EvidenceHit>) {
-  if (result?.status !== 'answered' || !result.claims.length || result.claims.length > 6) return abstention;
+export function groundedAnswer(result: ModelAnswer | null, supplied: ModelEvidence[], hits: Map<string, EvidenceHit>, question = '') {
+  if (result?.status !== 'answered' || !result.parts.length || result.parts.length > 12) return abstention;
 
   const evidence = new Map(supplied.map((item) => [item.id, item.text]));
 
@@ -48,10 +54,27 @@ export function groundedAnswer(result: ModelAnswer | null, supplied: ModelEviden
 
   const content: string[] = [];
 
-  for (const claim of result.claims) {
+  for (const claim of result.parts) {
     const text = claim.text.trim();
 
-    if (!text || text.length > 600 || /\[\d+\]/.test(text) || !claim.support.length || claim.support.length > 3) return abstention;
+    if (!text || text.length > 1200 || /\[\d+\]/.test(text)) return abstention;
+
+    if (claim.kind === 'limitation' || claim.kind === 'clarification') {
+      if (claim.support.length) return abstention;
+
+      // Only echo an exact user-question excerpt inside application-owned prose.
+      const topic = text.length <= 120 && question.includes(text) ? text : null;
+
+      if (claim.kind === 'limitation') {
+        content.push(topic ? `The available evidence does not establish “${topic}”.` : 'The available evidence does not establish the remaining details.');
+      } else {
+        content.push(topic ? `When you say “${topic}”, which document, passage or earlier point do you mean?` : 'Could you clarify which document, passage or earlier point you mean?');
+      }
+
+      continue;
+    }
+
+    if (!['fact', 'inference'].includes(claim.kind) || !claim.support.length || claim.support.length > 3) return abstention;
 
     const numbers = new Set<number>();
 
@@ -76,15 +99,18 @@ export function groundedAnswer(result: ModelAnswer | null, supplied: ModelEviden
       numbers.add(number);
     }
 
-    content.push(`${text} ${[...numbers].map((number) => `[${number}]`).join(' ')}`);
+    content.push(`${claim.kind === 'inference' ? 'Interpretation: ' : ''}${text} ${[...numbers].map((number) => `[${number}]`).join(' ')}`);
   }
+
+  if (!citations.length && !result.parts.some((part) => part.kind === 'clarification')) return abstention;
 
   return { content: content.join('\n\n'), status: 'complete' as const, citations };
 }
 
-export function createChatsService({ client, db, retrieve, model, reserve, readOriginal }: {
+export function createChatsService({ client, db, retrieve, model, reserve, readOriginal, historyMessages = chatDefaults.historyMessages, historyTokens = chatDefaults.historyTokens }: {
   client: MongoClient; db: Db; retrieve: KnowledgeRetrieval; model: ChatModel; reserve: (userId: string) => Promise<void>;
   readOriginal: ReturnType<typeof createOriginalStorage>['read'];
+  historyMessages?: number; historyTokens?: number;
 }) {
   const conversations = db.collection<ConversationRecord>('conversations');
 
@@ -150,7 +176,7 @@ export function createChatsService({ client, db, retrieve, model, reserve, readO
 
     const page = rows.slice(0, 20);
 
-    const active = await findActiveSourceVersions(userId, page.flatMap((row) => row.citations));
+    const active = await findActiveSourceVersions(userId, page.flatMap(messageSources));
 
     return { messages: page.reverse().map((row) => messageDto(row, active)), nextCursor: rows.length > 20 ? rows[19]._id.toHexString() : null };
   }
@@ -172,7 +198,7 @@ export function createChatsService({ client, db, retrieve, model, reserve, readO
 
       if (user.content !== question) throw new ApiError(409, 'CONFLICT', 'This request ID belongs to another question.');
 
-      const active = await findActiveSourceVersions(userId, assistant.citations);
+      const active = await findActiveSourceVersions(userId, messageSources(assistant));
 
       return chatTurnResultSchema.parse({ user: messageDto(user, active), assistant: messageDto(assistant, active) });
     }
@@ -185,37 +211,56 @@ export function createChatsService({ client, db, retrieve, model, reserve, readO
 
     let suppliedLocations: Location[] = [];
 
+    let historyLocations: Location[] = [];
+
     try {
       await reserve(userId);
 
-      const previous = await messages.find({ ...scope, role: 'user', invalidatedAt: { $exists: false } })
-        .sort({ ordinal: -1 }).limit(3).toArray();
+      const previous = await messages.find({ ...scope, invalidatedAt: { $exists: false } })
+        .sort({ ordinal: -1 }).limit(historyMessages).toArray();
 
-      const query = previous.length ? await model.rewrite(question, previous.reverse().map((row) => row.content)) : question;
+      const activeHistory = await findActiveSourceVersions(userId, previous.flatMap(messageSources));
 
-      const { matches } = await retrieve(userId, query);
+      const recent = boundHistory(previous.reverse()
+        .filter((row) => !row.invalidatedAt && messageSources(row).every((source) => activeHistory.has(locationKey(source))))
+        .map((row) => ({
+          role: row.role, content: row.content,
+          sources: messageSources(row).map(({ documentId, versionId }) => ({ documentId: documentId.toHexString(), versionId: versionId.toHexString() })),
+        })), historyTokens);
 
-      if (matches.length) {
-        const firstByDocument = new Map<string, EvidenceHit>();
+      const route = await model.rewrite(question, recent);
 
-        for (const hit of matches) {
-          if (!firstByDocument.has(hit.documentId)) firstByDocument.set(hit.documentId, hit);
+      const reply = conversationalReplies[route.intent as keyof typeof conversationalReplies];
+
+      if (reply) {
+        answer = { content: reply, status: 'complete', citations: [] };
+      } else {
+        historyLocations = recent.flatMap((row) => row.sources.map(({ documentId, versionId }) => ({ documentId: new ObjectId(documentId), versionId: new ObjectId(versionId) })));
+
+        const { matches } = await retrieve(userId, route.query);
+
+        if (matches.length) {
+          const firstByDocument = new Map<string, EvidenceHit>();
+
+          for (const hit of matches) {
+            if (!firstByDocument.has(hit.documentId)) firstByDocument.set(hit.documentId, hit);
+          }
+
+          const ordered = [...new Map([...firstByDocument.values(), ...matches].map((hit) => [`${hit.extractionId}/${hit.blockId}`, hit])).values()];
+
+          const byId = new Map(ordered.map((hit, index) => [`E${index + 1}`, hit]));
+
+          const output = await model.answer(question, route.query, [...byId].map(([key, hit]) =>
+            ({ id: key, text: hit.text, name: hit.name, coverage: 'parent_block', tableRows: hit.tableRows })), recent);
+
+          suppliedLocations = output.supplied.flatMap(({ id: key }) => {
+            const hit = byId.get(key);
+
+            return hit ? [{ documentId: new ObjectId(hit.documentId), versionId: new ObjectId(hit.versionId) }] : [];
+          });
+
+          answer = groundedAnswer(output.result, output.supplied, byId, question);
         }
-
-        const ordered = [...new Set([...firstByDocument.values(), ...matches])];
-
-        const byId = new Map(ordered.map((hit, index) => [`E${index + 1}`, hit]));
-
-        const output = await model.answer(question, query, [...byId].map(([key, hit]) =>
-          ({ id: key, text: hit.text, name: hit.name })));
-
-        suppliedLocations = output.supplied.flatMap(({ id: key }) => {
-          const hit = byId.get(key);
-
-          return hit ? [{ documentId: new ObjectId(hit.documentId), versionId: new ObjectId(hit.versionId) }] : [];
-        });
-
-        answer = groundedAnswer(output.result, output.supplied, byId);
       }
     } catch (error) {
       if (error instanceof CapacityDelay) throw chatBusy(error);
@@ -241,27 +286,29 @@ export function createChatsService({ client, db, retrieve, model, reserve, readO
 
       if (!changed.matchedCount) return;
 
-      const active = await findActiveSourceVersions(userId, suppliedLocations, session);
+      const dependencies = [...new Map([...historyLocations, ...suppliedLocations].map((source) => [locationKey(source), source])).values()];
 
-      let checked = suppliedLocations.every((source) => active.has(locationKey(source))) ? answer : abstention;
+      const active = await findActiveSourceVersions(userId, dependencies, session);
 
-      if (checked.citations.length) {
-        const sources = [...new Map(suppliedLocations.map((source) => [locationKey(source), source])).values()];
+      let checked = dependencies.every((source) => active.has(locationKey(source))) ? answer : abstention;
+
+      if (checked.status === 'complete' && dependencies.length) {
 
         // A source transition must conflict with an in-flight answer transaction.
         const fenced = await documents.updateMany({
           userId, lifecycle: 'ACTIVE',
-          $or: sources.map(({ documentId, versionId }) => ({ _id: documentId, activeVersionId: versionId })),
+          $or: dependencies.map(({ documentId, versionId }) => ({ _id: documentId, activeVersionId: versionId })),
         }, { $inc: { evidenceRevision: 1 } }, { session });
 
-        if (fenced.matchedCount !== sources.length) checked = abstention;
+        if (fenced.matchedCount !== dependencies.length) checked = abstention;
       }
 
       const shared = { ...scope, requestId, createdAt: now, updatedAt: now };
 
       await messages.insertMany([
         { ...shared, _id: new ObjectId(), ordinal: conversation.revision * 2, role: 'user', content: question, status: 'complete', citations: [] },
-        { ...shared, _id: new ObjectId(), ordinal: conversation.revision * 2 + 1, role: 'assistant', ...checked },
+        { ...shared, _id: new ObjectId(), ordinal: conversation.revision * 2 + 1, role: 'assistant', ...checked,
+          contextSources: checked.status === 'complete' ? dependencies : [] },
       ], { session });
     }));
 

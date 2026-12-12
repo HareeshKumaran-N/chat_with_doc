@@ -31,6 +31,8 @@ Set `UPLOAD_MAX_BYTES`, `UPLOAD_MAX_PDF_PAGES`, and `UPLOAD_MAX_DOCUMENTS` in th
 
 Choose **New chat** in the dashboard to ask a question or a follow-up. A citation shows the supporting quote and original page or line range, with an authenticated download of the original. Set `OPENAI_CHAT_MODEL` in `server/.env` using the model in the template. The chat and extraction calls share the configured OpenAI rate budgets. See the [API contracts](docs/api-contracts.md) and [RAG pipeline](docs/rag-pipeline.md) for details.
 
+Chat context defaults to 12 recent messages within `CHAT_HISTORY_TOKEN_BUDGET=2000`, with `CHAT_EVIDENCE_TOKEN_BUDGET=6000` for retrieved evidence. `CHAT_HISTORY_MAX_MESSAGES` can lower the message limit. Both roles are included after source validation. Greetings and capability questions skip retrieval. Document answers can include cited interpretations and supported findings alongside explicit evidence gaps. Startup rejects a shared provider token budget too small for the configured context and output allowances. The master, routing and structured-output prompts live in `server/src/chat/prompts/`.
+
 Run `npm run lint`, `npm run typecheck`, `npm test`, and `npm run build` to verify the workspace. The optional `test:documents:atlas` and `test:knowledge:atlas` npm scripts in `@virallens/server` create and remove isolated test databases on the configured Atlas instance.
 
 ## Run Phase 0

@@ -48,8 +48,8 @@ export function createDocumentCleanup(client: MongoClient, db: Db, {
 
       await extractions.deleteMany({ userId, documentId, versionId: _id }, { session });
 
-      await messages.updateMany({ userId, role: 'assistant', 'citations.versionId': _id }, {
-        $set: { content: invalidatedAnswer, citations: [], invalidatedAt: now, updatedAt: now },
+      await messages.updateMany({ userId, role: 'assistant', $or: [{ 'citations.versionId': _id }, { 'contextSources.versionId': _id }] }, {
+        $set: { content: invalidatedAnswer, citations: [], contextSources: [], invalidatedAt: now, updatedAt: now },
       }, { session });
 
       await deadLetters.deleteMany({ 'payload.documentId': documentId.toHexString(), 'payload.versionId': versionId }, { session });
