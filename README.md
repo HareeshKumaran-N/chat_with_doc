@@ -1,8 +1,16 @@
 # Talk To Doc
 
-Talk to doc is a conversational document workspace. Upload PDFs, Markdown, or plain text to a private knowledge base, ask a question across files, and open the supporting page or lines from the answer. Follow-up questions can refer to an earlier exchange. Replacing a file changes which version can support an answer, including in saved conversations.
+Talk To Doc is a conversational document workspace. Upload PDFs, Markdown, or plain text to a private knowledge base, ask a question across files, and open the supporting page or lines from the answer. Follow-up questions can refer to an earlier exchange. Replacing a file changes which version can support an answer, including in saved conversations.
+
+**[Live Demo](https://talk-to-doc.up.railway.app)**
 
 Use it to find a clause in a lease, compare figures across receipts, trace a requirement through technical reports, or ask which inventory entries explain a discrepancy. For calculations, the scope of the answer depends on the rows available as evidence.
+
+## Deployment
+
+Talk To Doc runs on Railway in Singapore. The Next.js frontend, Express API, and BullMQ background worker deploy independently. The worker consumes document jobs through Upstash Redis and has no public endpoint.
+
+[Backend API](https://talk-to-doc-api.up.railway.app) · [API Health Check](https://talk-to-doc-api.up.railway.app/health)
 
 ## Run locally
 
